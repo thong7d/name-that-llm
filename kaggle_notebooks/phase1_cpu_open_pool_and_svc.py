@@ -1,17 +1,10 @@
-"""Phase 1 Kaggle CPU Script (30GB RAM): Clean Open Pool v16 + Train 4-View LinearSVC.
-
-Attach Kaggle Inputs:
-1. Competition: name-that-llm
-2. Dataset: crtproduction/name-that-llm-open-pool (v16)
-3. (Optional) Dataset: seyitkaangunes/ntl-extra-api-passages
-4. Your GitHub repo or private dataset containing `src/` and `configs/`
-"""
+"""Phase 1 Kaggle CPU Script (30GB RAM): Clean Open Pool v16 + Train 4-View LinearSVC."""
 
 from pathlib import Path
 import sys
+import numpy as np
 import pandas as pd
 
-# Point to where your repo is mounted on Kaggle (e.g. /kaggle/input/ntl-repo or /kaggle/working/repo)
 REPO_DIR = Path("/kaggle/input/ntl-repo")
 if not REPO_DIR.exists():
     REPO_DIR = Path("/kaggle/working/repo")
@@ -43,19 +36,23 @@ folds_df = create_folds(
 )
 folds_df.to_parquet(WORK_DIR / "folds_5_sgkf.parquet", index=False)
 
-pool_files = list(POOL_DIR.glob("*.parquet")) + list(POOL_DIR.glob("*.csv"))
+pool_files = list(POOL_DIR.rglob("*.parquet")) + list(POOL_DIR.rglob("*.csv"))
 assert pool_files, f"No parquet/csv found in {POOL_DIR}"
-pool_raw = pd.read_parquet(pool_files[0]) if pool_files[0].suffix == ".parquet" else pd.read_csv(pool_files[0])
+main_pool_file = max(pool_files, key=lambda p: p.stat().st_size)
+print(f"Loading main Open Pool file: {main_pool_file} ({main_pool_file.stat().st_size / 1e6:.1f} MB)", flush=True)
+pool_raw = pd.read_parquet(main_pool_file) if main_pool_file.suffix == ".parquet" else pd.read_csv(main_pool_file)
 
 extra_df = None
 if EXTRA_CLAUDE_DIR.exists():
-    ec_files = list(EXTRA_CLAUDE_DIR.glob("*.parquet")) + list(EXTRA_CLAUDE_DIR.glob("*.csv"))
+    ec_files = list(EXTRA_CLAUDE_DIR.rglob("*.parquet")) + list(EXTRA_CLAUDE_DIR.rglob("*.csv"))
     if ec_files:
-        extra_df = pd.read_parquet(ec_files[0]) if ec_files[0].suffix == ".parquet" else pd.read_csv(ec_files[0])
+        ec_file = max(ec_files, key=lambda p: p.stat().st_size)
+        print(f"Loading extra Claude file: {ec_file}", flush=True)
+        extra_df = pd.read_parquet(ec_file) if ec_file.suffix == ".parquet" else pd.read_csv(ec_file)
 
 clean_pool = clean_open_pool(pool_raw, train_df, cfg["labels"], extra_df)
 clean_pool.to_parquet(WORK_DIR / "clean_open_pool.parquet", index=False)
-print(f"Cleaned Open Pool: {len(pool_raw)} -> {len(clean_pool)} rows")
+print(f"Cleaned Open Pool: {len(pool_raw)} -> {len(clean_pool)} rows", flush=True)
 
 oof_probs, test_probs = run_cv(
     folds_df=folds_df,
@@ -68,7 +65,6 @@ oof_probs, test_probs = run_cv(
     sim_seeds=cfg["validation"]["sim_test_seeds"],
 )
 
-import numpy as np  # noqa: E402
 np.save(WORK_DIR / "oof_exp001_4view_svc.npy", oof_probs)
 
 preds = [cfg["labels"][i] for i in np.argmax(test_probs, axis=1)]
@@ -76,4 +72,4 @@ sub = pd.DataFrame({"id": test_df["id"], "model": preds})
 sub_path = WORK_DIR / "submission.parquet"
 sub.to_parquet(sub_path, index=False)
 validate_submission(sub_path, COMP_DIR / "test.csv", cfg["labels"])
-print(f"Phase 1 complete. Validated submission at {sub_path}")
+print(f"Phase 1 complete. Validated submission at {sub_path}", flush=True)

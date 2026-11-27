@@ -2,6 +2,7 @@
 
 import argparse
 from pathlib import Path
+import time
 import numpy as np
 import pandas as pd
 from scipy.special import softmax
@@ -75,6 +76,7 @@ def run_cv(
     test_probs = np.zeros((len(test_df), len(labels)), dtype=np.float64)
 
     for fold in sorted(folds_df["fold"].unique()):
+        t0 = time.time()
         tr_mask = folds_df["fold"] != fold
         va_mask = folds_df["fold"] == fold
 
@@ -111,6 +113,7 @@ def run_cv(
             test_probs += softmax(clf.decision_function(X_te), axis=1) / folds_df["fold"].nunique()
         else:
             raise ValueError(f"Unknown mode: {mode}")
+        print(f"[{mode}] Fold {fold} finished in {time.time() - t0:.1f}s (train_rows={len(y_tr)})", flush=True)
 
     k18 = evaluate_oof_full(y_all, oof_probs)
     k2_mean, k2_std = evaluate_oof_simulated_test(
