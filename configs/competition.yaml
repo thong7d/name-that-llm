@@ -1,0 +1,74 @@
+competition:
+  name: "name-that-llm"
+  metric: "balanced_accuracy"
+  n_classes: 18
+  n_folds: 5
+  seed: 42
+  deadlines_utc:
+    entry_and_team_merge: "2027-01-06T23:59:00Z"
+    final_submission: "2027-01-13T23:59:00Z"
+
+paths:
+  raw_dir: "data/raw"
+  processed_dir: "data/processed"
+  oof_dir: "oof"
+  kaggle_input_comp: "/kaggle/input/competitions/name-that-llm"
+  kaggle_working: "/kaggle/working"
+
+labels:
+  - "gpt-5.5"
+  - "gpt-5.6-luna"
+  - "gpt-5.6-sol"
+  - "gpt-5.6-terra"
+  - "gpt-6-astra"
+  - "claude-fable-5"
+  - "claude-opus-4-6"
+  - "claude-opus-4-8"
+  - "claude-opus-5"
+  - "claude-sonnet-5"
+  - "gemini-3.1-pro-preview"
+  - "gemini-3.6-flash"
+  - "gemini-3.7-flash"
+  - "gemini-3.8-flash"
+  - "glm-5.3"
+  - "glm-5.3-flash"
+  - "qwen3.8-max"
+  - "kimi-k3"
+
+lab_map:
+  OpenAI:
+    - "gpt-5.5"
+    - "gpt-5.6-luna"
+    - "gpt-5.6-sol"
+    - "gpt-5.6-terra"
+    - "gpt-6-astra"
+  Anthropic:
+    - "claude-fable-5"
+    - "claude-opus-4-6"
+    - "claude-opus-4-8"
+    - "claude-opus-5"
+    - "claude-sonnet-5"
+  Google:
+    - "gemini-3.1-pro-preview"
+    - "gemini-3.6-flash"
+    - "gemini-3.7-flash"
+    - "gemini-3.8-flash"
+  ZAI:
+    - "glm-5.3"
+    - "glm-5.3-flash"
+  Qwen:
+    - "qwen3.8-max"
+  Moonshot:
+    - "kimi-k3"
+
+validation:
+  sim_test_k: 2
+  sim_test_seeds: 100
+
+postproc:
+  sibling_residual_max_alpha: 0.08
+  soft_typography_penalty: 0.15
+  sinkhorn_alpha: 0.30
+  sinkhorn_rho: 0.35
+  sinkhorn_hedge_alpha: 0.15
+  sinkhorn_hedge_rho: 0.15

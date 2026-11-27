@@ -1,0 +1,38 @@
+# Python / uv
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+.kaggle_stage/
+
+# Data, OOFs, and model weights (never commit large artifacts)
+data/
+weights/
+oof/
+*.parquet
+*.csv
+!experiments/log.csv
+*.npy
+*.npz
+*.pkl
+*.joblib
+*.pt
+*.safetensors
+*.gguf
+
+# Secrets & credentials
+.env
+kaggle.json
+access_token
+*.pem
+*.key
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
