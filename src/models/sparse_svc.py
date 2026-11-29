@@ -10,7 +10,7 @@ from scipy.special import softmax
 from scipy.sparse import csr_matrix, hstack, vstack
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import StandardScaler, normalize
 from sklearn.svm import LinearSVC
 
 from src.config import PROJECT_ROOT, get_label_to_lab, load_config
@@ -63,18 +63,20 @@ def transform_4view_chunked(
     n = len(texts)
     if n <= chunk_size:
         blocks = [vec.transform(texts) for vec in vecs]
-        style = csr_matrix(scaler.transform(extract_stylometry_matrix(texts)).astype(np.float32))
+        style_arr = normalize(scaler.transform(extract_stylometry_matrix(texts))).astype(np.float32)
+        style = csr_matrix(style_arr)
         out = hstack(blocks + [style], format="csr", dtype=np.float32)
-        del blocks, style
+        del blocks, style, style_arr
         return out
 
     chunks = []
     for start in range(0, n, chunk_size):
         sub = texts.iloc[start : start + chunk_size]
         blocks = [vec.transform(sub) for vec in vecs]
-        style = csr_matrix(scaler.transform(extract_stylometry_matrix(sub)).astype(np.float32))
+        style_arr = normalize(scaler.transform(extract_stylometry_matrix(sub))).astype(np.float32)
+        style = csr_matrix(style_arr)
         chunks.append(hstack(blocks + [style], format="csr", dtype=np.float32))
-        del blocks, style
+        del blocks, style, style_arr
         gc.collect()
     out = vstack(chunks, format="csr", dtype=np.float32)
     del chunks
@@ -160,7 +162,7 @@ def run_cv(
                 y_tr = y_all[tr_mask]
                 sw_tr = np.ones(len(y_tr), dtype=np.float64)
 
-            clf = LinearSVC(C=0.5, tol=1e-3, max_iter=1500, class_weight="balanced", random_state=42)
+            clf = LinearSVC(C=0.5, dual=True, tol=1e-3, max_iter=1000, class_weight="balanced", random_state=42)
             clf.fit(X_tr, y_tr, sample_weight=sw_tr)
             oof_probs[va_mask] = softmax(clf.decision_function(X_va), axis=1)
             test_probs += softmax(clf.decision_function(X_te), axis=1) / n_folds
