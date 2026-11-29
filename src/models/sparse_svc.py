@@ -1,12 +1,13 @@
 """Phase 0 Baseline (TF-IDF + LogReg) and Phase 1 (4-View TF-IDF + Stylometry LinearSVC)."""
 
 import argparse
+import gc
 from pathlib import Path
 import time
 import numpy as np
 import pandas as pd
 from scipy.special import softmax
-from scipy.sparse import hstack, csr_matrix
+from scipy.sparse import csr_matrix, hstack, vstack
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
@@ -22,41 +23,63 @@ from src.features.stylometry import extract_stylometry_matrix
 from src.inference.validate_submission import validate_submission
 
 
-def build_4view_features(
-    train_texts: pd.Series,
-    val_texts: pd.Series,
-    test_texts: pd.Series,
-):
-    """Build 4-View TF-IDF (lowercase=False) + 25 forensic stylometry features."""
-    vec_word = TfidfVectorizer(
-        ngram_range=(1, 2), lowercase=False, min_df=2, max_features=80_000, sublinear_tf=True
-    )
-    vec_char = TfidfVectorizer(
-        analyzer="char", ngram_range=(3, 6), lowercase=False, min_df=3, max_features=120_000, sublinear_tf=True
-    )
-    vec_char_wb = TfidfVectorizer(
-        analyzer="char_wb", ngram_range=(3, 6), lowercase=False, min_df=3, max_features=100_000, sublinear_tf=True
-    )
-    vec_punct = TfidfVectorizer(
-        token_pattern=r"[^\w\s]+|\b[A-Z]{2,}\b", lowercase=False, ngram_range=(1, 3), min_df=2, max_features=20_000
-    )
-
-    tr_blocks, va_blocks, te_blocks = [], [], []
-    for vec in (vec_word, vec_char, vec_char_wb, vec_punct):
-        tr_blocks.append(vec.fit_transform(train_texts))
-        va_blocks.append(vec.transform(val_texts))
-        te_blocks.append(vec.transform(test_texts))
+def fit_4view_transformers(fit_texts: pd.Series, for_large_pool: bool = False):
+    """Fit 4-View TF-IDF (float32, lowercase=False) and stylometry StandardScaler."""
+    min_df_char = 15 if for_large_pool else 3
+    min_df_word = 5 if for_large_pool else 2
+    vecs = [
+        TfidfVectorizer(
+            ngram_range=(1, 2), lowercase=False, min_df=min_df_word,
+            max_features=60_000, sublinear_tf=True, dtype=np.float32,
+        ),
+        TfidfVectorizer(
+            analyzer="char", ngram_range=(3, 5), lowercase=False, min_df=min_df_char,
+            max_features=60_000, sublinear_tf=True, dtype=np.float32,
+        ),
+        TfidfVectorizer(
+            analyzer="char_wb", ngram_range=(3, 5), lowercase=False, min_df=min_df_char,
+            max_features=45_000, sublinear_tf=True, dtype=np.float32,
+        ),
+        TfidfVectorizer(
+            token_pattern=r"[^\w\s]+|\b[A-Z]{2,}\b", lowercase=False, ngram_range=(1, 2),
+            min_df=min_df_word, max_features=15_000, dtype=np.float32,
+        ),
+    ]
+    for vec in vecs:
+        vec.fit(fit_texts)
 
     scaler = StandardScaler()
-    tr_style = csr_matrix(scaler.fit_transform(extract_stylometry_matrix(train_texts)))
-    va_style = csr_matrix(scaler.transform(extract_stylometry_matrix(val_texts)))
-    te_style = csr_matrix(scaler.transform(extract_stylometry_matrix(test_texts)))
+    scaler.fit(extract_stylometry_matrix(fit_texts))
+    return vecs, scaler
 
-    return (
-        hstack(tr_blocks + [tr_style]).tocsr(),
-        hstack(va_blocks + [va_style]).tocsr(),
-        hstack(te_blocks + [te_style]).tocsr(),
-    )
+
+def transform_4view_chunked(
+    texts: pd.Series,
+    vecs: list[TfidfVectorizer],
+    scaler: StandardScaler,
+    chunk_size: int = 50_000,
+) -> csr_matrix:
+    """Transform texts in memory-bounded chunks into a single float32 CSR matrix."""
+    n = len(texts)
+    if n <= chunk_size:
+        blocks = [vec.transform(texts) for vec in vecs]
+        style = csr_matrix(scaler.transform(extract_stylometry_matrix(texts)).astype(np.float32))
+        out = hstack(blocks + [style], format="csr", dtype=np.float32)
+        del blocks, style
+        return out
+
+    chunks = []
+    for start in range(0, n, chunk_size):
+        sub = texts.iloc[start : start + chunk_size]
+        blocks = [vec.transform(sub) for vec in vecs]
+        style = csr_matrix(scaler.transform(extract_stylometry_matrix(sub)).astype(np.float32))
+        chunks.append(hstack(blocks + [style], format="csr", dtype=np.float32))
+        del blocks, style
+        gc.collect()
+    out = vstack(chunks, format="csr", dtype=np.float32)
+    del chunks
+    gc.collect()
+    return out
 
 
 def run_cv(
@@ -74,45 +97,78 @@ def run_cv(
     y_all = folds_df["model"].map(label_to_idx).to_numpy()
     oof_probs = np.zeros((len(folds_df), len(labels)), dtype=np.float64)
     test_probs = np.zeros((len(test_df), len(labels)), dtype=np.float64)
+    n_folds = folds_df["fold"].nunique()
+
+    # Pre-vectorize large external pool ONCE (zero leakage since it never touches train val folds)
+    X_pool = None
+    y_pool = None
+    sw_pool = None
+    X_train_all = None
+    X_test_all = None
+    if mode == "4view-svc" and pool_df is not None and not pool_df.empty:
+        t_vec = time.time()
+        pool_texts = pool_df["text"].astype(str)
+        vecs, scaler = fit_4view_transformers(pool_texts, for_large_pool=True)
+        X_pool = transform_4view_chunked(pool_texts, vecs, scaler, chunk_size=50_000)
+        X_train_all = transform_4view_chunked(folds_df["text"].astype(str), vecs, scaler)
+        X_test_all = transform_4view_chunked(test_df["text"].astype(str), vecs, scaler)
+        y_pool = pool_df["model"].map(label_to_idx).to_numpy()
+        sw_pool = pool_df["sample_weight"].to_numpy(dtype=np.float64)
+        del vecs, scaler
+        gc.collect()
+        pool_mb = (X_pool.data.nbytes + X_pool.indices.nbytes + X_pool.indptr.nbytes) / 1e6
+        print(f"[4view-svc] Pre-vectorized pool {X_pool.shape} ({pool_mb:.1f} MB) in {time.time() - t_vec:.1f}s", flush=True)
 
     for fold in sorted(folds_df["fold"].unique()):
         t0 = time.time()
-        tr_mask = folds_df["fold"] != fold
-        va_mask = folds_df["fold"] == fold
-
-        tr_texts = folds_df.loc[tr_mask, "text"].astype(str)
-        y_tr = y_all[tr_mask]
-        sw_tr = np.ones(len(y_tr), dtype=np.float64)
-
-        if pool_df is not None and not pool_df.empty:
-            tr_texts = pd.concat([tr_texts, pool_df["text"].astype(str)], ignore_index=True)
-            y_pool = pool_df["model"].map(label_to_idx).to_numpy()
-            y_tr = np.concatenate([y_tr, y_pool])
-            sw_pool = pool_df["sample_weight"].to_numpy(dtype=np.float64)
-            sw_tr = np.concatenate([sw_tr, sw_pool])
-
-        va_texts = folds_df.loc[va_mask, "text"].astype(str)
-        te_texts = test_df["text"].astype(str)
+        tr_mask = (folds_df["fold"] != fold).to_numpy()
+        va_mask = (folds_df["fold"] == fold).to_numpy()
 
         if mode == "baseline":
+            tr_texts = folds_df.loc[tr_mask, "text"].astype(str)
+            y_tr = y_all[tr_mask]
+            sw_tr = np.ones(len(y_tr), dtype=np.float64)
+            if pool_df is not None and not pool_df.empty:
+                tr_texts = pd.concat([tr_texts, pool_df["text"].astype(str)], ignore_index=True)
+                y_tr = np.concatenate([y_tr, pool_df["model"].map(label_to_idx).to_numpy()])
+                sw_tr = np.concatenate([sw_tr, pool_df["sample_weight"].to_numpy(dtype=np.float64)])
+
             vec = TfidfVectorizer(
-                analyzer="char_wb", ngram_range=(3, 5), lowercase=False, min_df=2, max_features=60_000, sublinear_tf=True
+                analyzer="char_wb", ngram_range=(3, 5), lowercase=False,
+                min_df=2, max_features=60_000, sublinear_tf=True, dtype=np.float32,
             )
             X_tr = vec.fit_transform(tr_texts)
-            X_va = vec.transform(va_texts)
-            X_te = vec.transform(te_texts)
+            X_va = vec.transform(folds_df.loc[va_mask, "text"].astype(str))
+            X_te = vec.transform(test_df["text"].astype(str))
             clf = LogisticRegression(C=2.0, max_iter=1000, class_weight="balanced")
             clf.fit(X_tr, y_tr, sample_weight=sw_tr)
             oof_probs[va_mask] = clf.predict_proba(X_va)
-            test_probs += clf.predict_proba(X_te) / folds_df["fold"].nunique()
+            test_probs += clf.predict_proba(X_te) / n_folds
         elif mode == "4view-svc":
-            X_tr, X_va, X_te = build_4view_features(tr_texts, va_texts, te_texts)
-            clf = LinearSVC(C=0.5, class_weight="balanced", random_state=42)
+            if X_pool is not None:
+                X_tr = vstack([X_train_all[tr_mask], X_pool], format="csr", dtype=np.float32)
+                X_va = X_train_all[va_mask]
+                X_te = X_test_all
+                y_tr = np.concatenate([y_all[tr_mask], y_pool])
+                sw_tr = np.concatenate([np.ones(tr_mask.sum(), dtype=np.float64), sw_pool])
+            else:
+                tr_texts = folds_df.loc[tr_mask, "text"].astype(str)
+                vecs, scaler = fit_4view_transformers(tr_texts, for_large_pool=False)
+                X_tr = transform_4view_chunked(tr_texts, vecs, scaler)
+                X_va = transform_4view_chunked(folds_df.loc[va_mask, "text"].astype(str), vecs, scaler)
+                X_te = transform_4view_chunked(test_df["text"].astype(str), vecs, scaler)
+                y_tr = y_all[tr_mask]
+                sw_tr = np.ones(len(y_tr), dtype=np.float64)
+
+            clf = LinearSVC(C=0.5, tol=1e-3, max_iter=1500, class_weight="balanced", random_state=42)
             clf.fit(X_tr, y_tr, sample_weight=sw_tr)
             oof_probs[va_mask] = softmax(clf.decision_function(X_va), axis=1)
-            test_probs += softmax(clf.decision_function(X_te), axis=1) / folds_df["fold"].nunique()
+            test_probs += softmax(clf.decision_function(X_te), axis=1) / n_folds
+            del X_tr, clf
+            gc.collect()
         else:
             raise ValueError(f"Unknown mode: {mode}")
+
         print(f"[{mode}] Fold {fold} finished in {time.time() - t0:.1f}s (train_rows={len(y_tr)})", flush=True)
 
     k18 = evaluate_oof_full(y_all, oof_probs)

@@ -10,9 +10,9 @@ build/
 .kaggle_stage/
 
 # Data, OOFs, and model weights (never commit large artifacts)
-data/
-weights/
-oof/
+/data/
+/weights/
+/oof/
 *.parquet
 *.csv
 !experiments/log.csv

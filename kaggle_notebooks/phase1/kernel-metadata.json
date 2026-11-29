@@ -1,5 +1,5 @@
 {
-  "id": "phamtohng/ntl-phase1-cpu-open-pool-svc",
+  "id": "phamtohng/ntl-phase-1-cpu-open-pool-and-4-view-svc",
   "title": "NTL Phase 1 CPU Open Pool and 4-View SVC",
   "code_file": "../phase1_cpu_open_pool_and_svc.py",
   "language": "python",
