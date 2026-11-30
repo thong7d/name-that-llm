@@ -1,0 +1,21 @@
+{
+  "id": "phamtohng/ntl-phase2-deberta-v3-large",
+  "title": "NTL Phase 2 DeBERTa-v3-Large Two-Stage",
+  "code_file": "train_deberta.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [
+    "phamtohng/ntl-repo"
+  ],
+  "competition_sources": [
+    "name-that-llm"
+  ],
+  "kernel_sources": [
+    "phamtohng/ntl-phase-1-cpu-open-pool-and-4-view-svc"
+  ],
+  "model_sources": []
+}
