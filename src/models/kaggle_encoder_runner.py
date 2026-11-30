@@ -47,6 +47,7 @@ def run_encoder_job(backbone: str, stage1_max_rows: int = 120_000, stage2_epochs
     env = os.environ.copy()
     env["PYTHONPATH"] = str(repo_dir)
     env["TOKENIZERS_PARALLELISM"] = "false"
+    env["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
 
     cmd = [
         sys.executable, "-m", "torch.distributed.run",

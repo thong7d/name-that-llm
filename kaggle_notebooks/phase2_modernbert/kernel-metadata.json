@@ -1,5 +1,5 @@
 {
-  "id": "phamtohng/ntl-phase2-modernbert-large",
+  "id": "phamtohng/ntl-phase-2-modernbert-large-two-stage",
   "title": "NTL Phase 2 ModernBERT-Large Two-Stage",
   "code_file": "train_modernbert.py",
   "language": "python",

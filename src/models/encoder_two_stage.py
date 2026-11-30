@@ -45,6 +45,15 @@ def save_fp16_checkpoint(raw_model, tokenizer, save_dir: Path) -> None:
     tokenizer.save_pretrained(save_dir)
 
 
+def enable_grad_ckpt(model) -> None:
+    """Enable DDP-safe non-reentrant gradient checkpointing to fit T4 15GB VRAM."""
+    if hasattr(model, "gradient_checkpointing_enable"):
+        try:
+            model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        except TypeError:
+            model.gradient_checkpointing_enable()
+
+
 def load_encoder_and_tokenizer(backbone: str, num_labels: int):
     """Load tokenizer and AutoModelForSequenceClassification with T4-safe settings."""
     import torch
@@ -311,6 +320,7 @@ def main() -> None:
 
     stage1_dir = out_dir / "stage1_pool"
     tok, base_model = load_encoder_and_tokenizer(args.backbone, num_labels=len(labels))
+    enable_grad_ckpt(base_model)
     base_model.to(device)
     ddp_model = DDP(base_model, device_ids=[local_rank]) if world_size > 1 else base_model
 
@@ -362,6 +372,7 @@ def main() -> None:
             attn_implementation="sdpa" if args.backbone == "modernbert-large" else None,
             torch_dtype=torch.float32,
         )
+        enable_grad_ckpt(fold_model)
         fold_model.to(device)
         ddp_fold = DDP(fold_model, device_ids=[local_rank]) if world_size > 1 else fold_model
 

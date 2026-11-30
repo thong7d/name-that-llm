@@ -1,5 +1,5 @@
 {
-  "id": "phamtohng/ntl-phase2-deberta-v3-large",
+  "id": "phamtohng/ntl-phase-2-deberta-v3-large-two-stage",
   "title": "NTL Phase 2 DeBERTa-v3-Large Two-Stage",
   "code_file": "train_deberta.py",
   "language": "python",
