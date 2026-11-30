@@ -1,0 +1,23 @@
+{
+  "id": "phamtohng/ntl-phase-2-offline-ensemble-submit",
+  "title": "NTL Phase 2 Offline Ensemble Submit",
+  "code_file": "submit_phase2.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": false,
+  "dataset_sources": [
+    "phamtohng/ntl-repo"
+  ],
+  "competition_sources": [
+    "name-that-llm"
+  ],
+  "kernel_sources": [
+    "phamtohng/ntl-phase-1-cpu-open-pool-and-4-view-svc",
+    "phamtohng/ntl-phase-2-deberta-v3-large-two-stage",
+    "phamtohng/ntl-phase-2-modernbert-large-two-stage"
+  ],
+  "model_sources": []
+}
