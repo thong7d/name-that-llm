@@ -208,7 +208,7 @@ def main() -> None:
     )
     clf.layer_norms.to(device)
     clf.head.to(device)
-    ddp_clf = DDP(clf, device_ids=[local_rank], find_unused_parameters=False) if world_size > 1 else clf
+    ddp_clf = DDP(clf, device_ids=[local_rank], find_unused_parameters=True) if world_size > 1 else clf
 
     if rank == 0:
         print(f"[{args.run_name}] Layer indices: {clf.layer_indices}", flush=True)
@@ -248,7 +248,7 @@ def main() -> None:
         fold_clf.head.load_state_dict(s1_head["head"])
         fold_clf.layer_norms.to(device)
         fold_clf.head.to(device)
-        ddp_fold = DDP(fold_clf, device_ids=[local_rank], find_unused_parameters=False) if world_size > 1 else fold_clf
+        ddp_fold = DDP(fold_clf, device_ids=[local_rank], find_unused_parameters=True) if world_size > 1 else fold_clf
 
         tr_texts = folds_df.loc[tr_mask, "text"].astype(str).tolist()
         va_texts = folds_df.loc[va_mask, "text"].astype(str).tolist()
