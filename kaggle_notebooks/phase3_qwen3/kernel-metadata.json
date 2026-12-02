@@ -1,0 +1,21 @@
+{
+  "id": "phamtohng/ntl-phase-3-qwen3-8b-multilayer-lora",
+  "title": "NTL Phase 3 Qwen3 8B MultiLayer LoRA",
+  "code_file": "train_qwen3.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [
+    "phamtohng/ntl-repo"
+  ],
+  "competition_sources": [
+    "name-that-llm"
+  ],
+  "kernel_sources": [
+    "phamtohng/ntl-phase-1-cpu-open-pool-and-4-view-svc"
+  ],
+  "model_sources": []
+}
