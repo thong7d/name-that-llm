@@ -185,6 +185,8 @@ def load_multilayer_lora_for_inference(
         load_kwargs["device_map"] = device_map
     else:
         load_kwargs["torch_dtype"] = dtype
+        if device_map is not None:
+            load_kwargs["device_map"] = device_map
 
     base = AutoModel.from_pretrained(base_model_path, **load_kwargs)
     peft_backbone = PeftModel.from_pretrained(base, str(adapter_dir))
@@ -213,9 +215,10 @@ def load_multilayer_lora_for_inference(
             denom = pool_mask.sum(dim=1, keepdim=True).clamp(min=1.0)
             mask_exp = pool_mask.unsqueeze(-1)
             pooled_layers = []
+            target_dev = self.head[-1].weight.device
             for layer_idx, ln in zip(self.layer_indices, self.layer_norms):
                 h = outputs.hidden_states[layer_idx].float()
-                pooled = (h * mask_exp).sum(dim=1) / denom
+                pooled = ((h * mask_exp.to(h.device)).sum(dim=1) / denom.to(h.device)).to(target_dev)
                 pooled_layers.append(ln(pooled))
             return self.head(torch.cat(pooled_layers, dim=-1))
 
