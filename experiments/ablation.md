@@ -8,3 +8,7 @@
 | `exp003` | Phase 2 | Two-Stage `DeBERTa-v3-Large` (`desklib` init, 115k Pool → 5-fold) | `0.5123` | `0.5139 ± 0.0230` | *pending* | KEEP (`+0.0255` vs `exp002`) |
 | `exp004` | Phase 2 | Two-Stage `ModernBERT-Large` (`sdpa`, 115k Pool → 5-fold) | `0.5653` | `0.5671 ± 0.0248` | *pending* | KEEP (`+0.0787` vs `exp002`) |
 | `exp005` | Phase 2 | Nelder-Mead Blend (`DeBERTa + ModernBERT + SVC`) + `SiblingResidual` | `0.5801` | `0.5833 ± 0.0241` | `0.545` | KEEP (`+0.106` LB vs `exp002`) |
+| `exp006` | Phase 3 | Multi-Layer LoRA `Qwen3-8B-Base` (8-depth LayerNorm) | `0.5109` | `0.5142 ± 0.0244` | *pending* | KEEP (Causal LLM family diversity) |
+| `exp007` | Phase 3 | Multi-Layer LoRA `OLMo-2-1124-7B` (8-depth LayerNorm) | `0.5286` | `0.5297 ± 0.0249` | *pending* | KEEP (Modal OOF verified) |
+| `exp008` | Phase 4 | Streaming `GLM-5.3` & `GLM-5.3-Flash` `IQ3_XXS` User-Prefix 48-feat | `0.2319` | `0.2319` | *pending* | KEEP (GLM specialist) |
+| `exp009` | Phase 4 | 4-Model Stage 1 (`0.5980`) + Guarded GLM-5.3 Top-30% Routing | `0.6350` | `0.6350 ± 0.0235` | *pending* | KEEP (`+0.0370` OOF `k=2`) |

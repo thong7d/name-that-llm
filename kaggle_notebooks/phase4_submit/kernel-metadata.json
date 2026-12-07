@@ -1,0 +1,32 @@
+{
+  "id": "phamtohng/ntl-phase-4-offline-ensemble-submit",
+  "title": "NTL Phase 4 Offline Ensemble Submit",
+  "code_file": "submit_phase4.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_tpu": "false",
+  "enable_internet": "false",
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [
+    "phamtohng/ntl-repo",
+    "estopadilla/ntl-glm-prefix-ab",
+    "teddybrown414/glm53-user-prefix-likelihood-ntl-train",
+    "jinghengwu/ntl-flash-iq3xxs-segs",
+    "jinghengwu/ntl-glm53-iq3xxs-segs-a",
+    "jinghengwu/ntl-glm53-iq3xxs-segs-b"
+  ],
+  "competition_sources": [
+    "name-that-llm"
+  ],
+  "kernel_sources": [
+    "phamtohng/ntl-phase-1-cpu-open-pool-and-4-view-svc",
+    "phamtohng/ntl-phase-2-deberta-v3-large-two-stage",
+    "phamtohng/ntl-phase-2-modernbert-large-two-stage",
+    "phamtohng/ntl-phase-3-qwen3-8b-multilayer-lora"
+  ],
+  "model_sources": [
+    "qwen-lm/qwen-3/Transformers/8b-base/1"
+  ]
+}
