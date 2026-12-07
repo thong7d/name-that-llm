@@ -188,6 +188,19 @@ def load_multilayer_lora_for_inference(
         if device_map is not None:
             load_kwargs["device_map"] = device_map
 
+    # Kaggle Python 3.13 ships torchao==0.10.0 which makes peft's dispatch_torchao raise ImportError
+    try:
+        import peft.import_utils as _peft_iu
+        if hasattr(_peft_iu, "is_torchao_available"):
+            try:
+                _peft_iu.is_torchao_available()
+            except ImportError:
+                _peft_iu.is_torchao_available = lambda *a, **kw: False
+                import peft.tuners.lora.torchao as _peft_tao
+                _peft_tao.is_torchao_available = lambda *a, **kw: False
+    except Exception:
+        pass
+
     base = AutoModel.from_pretrained(base_model_path, **load_kwargs)
     peft_backbone = PeftModel.from_pretrained(base, str(adapter_dir))
     head_ckpt = torch.load(adapter_dir / "readout_head.pt", map_location="cpu", weights_only=True)
