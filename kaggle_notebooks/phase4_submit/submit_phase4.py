@@ -277,13 +277,18 @@ def main() -> None:
     oof_mod = np.load(oof_mod_path)
     oof_qwen = np.load(oof_qwen_path)
 
+    pool_matches = list(INPUT_ROOT.rglob("clean_open_pool.parquet"))
+    pool_df = pd.read_parquet(pool_matches[0]) if pool_matches else None
+    if pool_df is not None:
+        print(f"[Stage 1 SVC] Using clean_open_pool.parquet ({len(pool_df)} rows)", flush=True)
+
     oof_svc, test_svc = run_cv(
         folds_df=folds_df,
         test_df=test_df,
         labels=labels,
         label_to_lab=label_to_lab,
         mode="4view-svc",
-        pool_df=None,
+        pool_df=pool_df,
         sim_k=2,
         sim_seeds=100,
     )
