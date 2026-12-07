@@ -18,11 +18,9 @@
     "phamtohng/ntl-phase-1-cpu-open-pool-and-4-view-svc",
     "phamtohng/ntl-phase-2-deberta-v3-large-two-stage",
     "phamtohng/ntl-phase-2-modernbert-large-two-stage",
-    "phamtohng/ntl-phase-3-qwen3-8b-multilayer-lora",
-    "phamtohng/ntl-phase-3-olmo2-7b-multilayer-lora"
+    "phamtohng/ntl-phase-3-qwen3-8b-multilayer-lora"
   ],
   "model_sources": [
-    "qwen-lm/qwen-3/transformers/8b-base/1",
-    "allenai/olmo-2/transformers/1124-7b/1"
+    "qwen-lm/qwen-3/transformers/8b-base/1"
   ]
 }

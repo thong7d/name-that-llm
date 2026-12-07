@@ -80,12 +80,10 @@ def main() -> None:
     oof_deb_path = locate_file("oof_desklib-deberta-v3-large.npy")
     oof_mod_path = locate_file("oof_modernbert-large.npy")
     oof_qwen_path = locate_file("oof_qwen3_8b_lora.npy")
-    oof_olmo_path = locate_file("oof_olmo2_7b_lora.npy")
 
     oof_deb = np.load(oof_deb_path)
     oof_mod = np.load(oof_mod_path)
     oof_qwen = np.load(oof_qwen_path)
-    oof_olmo = np.load(oof_olmo_path)
 
     # Branch 1: CPU 4-View SVC (train-only, ~12s)
     oof_svc, test_svc = run_cv(
@@ -93,12 +91,12 @@ def main() -> None:
         mode="4view-svc", pool_df=None, sim_k=2, sim_seeds=100,
     )
 
-    for name, oof in [("DeBERTa", oof_deb), ("ModernBERT", oof_mod), ("Qwen3-8B-LoRA", oof_qwen), ("OLMo2-7B-LoRA", oof_olmo)]:
+    for name, oof in [("DeBERTa", oof_deb), ("ModernBERT", oof_mod), ("Qwen3-8B-LoRA", oof_qwen)]:
         k18 = evaluate_oof_full(y_all, oof)
         k2m, k2s = evaluate_oof_simulated_test(y_all, pids, oof, k=2, n_seeds=100)
         print(f"[{name}] OOF k=18: {k18:.4f} | OOF k=2: {k2m:.4f} +/- {k2s:.4f}", flush=True)
 
-    oof_list = [oof_svc, oof_deb, oof_mod, oof_qwen, oof_olmo]
+    oof_list = [oof_svc, oof_deb, oof_mod, oof_qwen]
     weights, blend_k2 = optimize_log_prob_weights(oof_list, y_all, pids, k=2, n_seeds=40)
     print(f"[Phase 3 Blend] weights={np.round(weights, 4)} | OOF k=2: {blend_k2:.4f}", flush=True)
 
@@ -106,13 +104,12 @@ def main() -> None:
     test_deb = run_isolated_branch("deberta", test_path, oof_deb_path.parent)
     test_mod = run_isolated_branch("modernbert", test_path, oof_mod_path.parent)
     test_qwen = run_isolated_branch("qwen3_8b_lora", test_path, oof_qwen_path.parent, locate_base_model_dir("qwen-3"))
-    test_olmo = run_isolated_branch("olmo2_7b_lora", test_path, oof_olmo_path.parent, locate_base_model_dir("olmo-2"))
 
     sib = WithinFamilySiblingResidual(labels=labels, lab_map=cfg["lab_map"], max_alpha=cfg["postproc"]["sibling_residual_max_alpha"])
     sib.fit(folds_df["text"].astype(str), y_all)
 
     test_final = run_tang3_postproc(
-        probs_list=[test_svc, test_deb, test_mod, test_qwen, test_olmo],
+        probs_list=[test_svc, test_deb, test_mod, test_qwen],
         weights=weights,
         texts=test_df["text"].astype(str).tolist(),
         labels=labels,
