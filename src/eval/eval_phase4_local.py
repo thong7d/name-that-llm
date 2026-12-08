@@ -22,7 +22,7 @@ def main() -> None:
     y_all = folds_df["model"].map(label_to_idx).to_numpy()
     pids = folds_df["prompt_id"].to_numpy()
 
-    oof_svc = np.load(root / "oof" / "oof_exp001_4view_svc.npy")
+    oof_svc = np.load(root / "oof" / "oof_exp002_4view_svc_openpool.npy")
     oof_deb = np.load(root / "oof" / "oof_exp003_deberta_v3_large.npy")
     oof_mod = np.load(root / "oof" / "oof_exp004_modernbert_large.npy")
     oof_qwen = np.load(root / "oof" / "oof_exp006_qwen3_8b_modal.npy")

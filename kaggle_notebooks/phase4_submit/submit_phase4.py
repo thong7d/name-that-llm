@@ -1,5 +1,6 @@
 """Phase 4 Offline Multi-Paradigm + Streaming GLM-5.3 Submission (Internet OFF, 2xT4)."""
 
+import gc
 import glob
 import hashlib
 import json
@@ -19,8 +20,9 @@ MAX_RUNTIME_S = 31200.0  # 8h40m budget out of 9h Kaggle limit (20m safety margi
 
 INPUT_ROOT = Path("/kaggle/input")
 WORK_DIR = Path("/kaggle/working")
-TMP_DIR = Path("/tmp/ntl_phase4_preds")
-SEGRUN_DIR = Path("/tmp/ntl_phase4_segrun")
+TEMP_BASE = Path("/kaggle/temp") if Path("/kaggle").exists() else Path("/tmp")
+TMP_DIR = TEMP_BASE / "ntl_phase4_preds"
+SEGRUN_DIR = TEMP_BASE / "ntl_phase4_segrun"
 TMP_DIR.mkdir(parents=True, exist_ok=True)
 SEGRUN_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -292,6 +294,8 @@ def main() -> None:
         sim_k=2,
         sim_seeds=100,
     )
+    del pool_df
+    gc.collect()
 
     oof_list = [oof_svc, oof_deb, oof_mod, oof_qwen]
     weights, blend_k2 = optimize_log_prob_weights(oof_list, y_all, pids, k=2, n_seeds=40)
@@ -310,7 +314,7 @@ def main() -> None:
             folds_df=folds_df,
             y_all=y_all,
             labels=labels,
-            top_frac=0.30,
+            top_frac=0.25,
         )
         if glm_mask.any():
             test_stage2 = apply_guarded_glm_fable_blend(
@@ -327,23 +331,16 @@ def main() -> None:
         print(f"[Phase 4 Fallback] Streaming GLM stage skipped due to: {exc}", flush=True)
         test_stage2 = test_stage1
 
-    sib = WithinFamilySiblingResidual(
-        labels=labels,
-        lab_map=cfg["lab_map"],
-        max_alpha=cfg["postproc"]["sibling_residual_max_alpha"],
-    )
-    sib.fit(folds_df["text"].astype(str), y_all)
-
     test_final = run_tang3_postproc(
         probs_list=[test_stage2],
         weights=np.array([1.0]),
         texts=test_df["text"].astype(str).tolist(),
         labels=labels,
         lab_map=cfg["lab_map"],
-        sibling_model=sib,
+        sibling_model=None,
         typo_penalty=cfg["postproc"]["soft_typography_penalty"],
-        sinkhorn_alpha=cfg["postproc"]["sinkhorn_alpha"],
-        sinkhorn_rho=cfg["postproc"]["sinkhorn_rho"],
+        sinkhorn_alpha=0.20,
+        sinkhorn_rho=0.30,
     )
 
     preds = [labels[i] for i in np.argmax(test_final, axis=1)]

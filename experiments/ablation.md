@@ -12,3 +12,4 @@
 | `exp007` | Phase 3 | Multi-Layer LoRA `OLMo-2-1124-7B` (8-depth LayerNorm) | `0.5286` | `0.5297 ± 0.0249` | *pending* | KEEP (Modal OOF verified) |
 | `exp008` | Phase 4 | Streaming `GLM-5.3` & `GLM-5.3-Flash` `IQ3_XXS` User-Prefix 48-feat | `0.2319` | `0.2319` | *pending* | KEEP (GLM specialist) |
 | `exp009` | Phase 4 | 4-Model Stage 1 (`0.5980`) + Guarded GLM-5.3 Top-30% Routing | `0.6350` | `0.6350 ± 0.0235` | *pending* | KEEP (`+0.0370` OOF `k=2`) |
+| `exp006_submit` | Phase 3 | 4-Model Offline Blend (`SVC_tr + DeBERTa + ModernBERT + Qwen3-8B-LoRA`) + Tầng 3 | `0.5957` | `0.5980 ± 0.0226` | **`0.561`** | KEEP (`+0.016` LB vs Phase 2; ref `59517306`) |
