@@ -13,3 +13,4 @@
 | `exp008` | Phase 4 | Streaming `GLM-5.3` & `GLM-5.3-Flash` `IQ3_XXS` User-Prefix 48-feat | `0.2319` | `0.2319` | *pending* | KEEP (GLM specialist) |
 | `exp009` | Phase 4 | 4-Model Stage 1 (`0.5980`) + Guarded GLM-5.3 Top-30% Routing | `0.6350` | `0.6350 ± 0.0235` | *pending* | KEEP (`+0.0370` OOF `k=2`) |
 | `exp006_submit` | Phase 3 | 4-Model Offline Blend (`SVC_tr + DeBERTa + ModernBERT + Qwen3-8B-LoRA`) + Tầng 3 | `0.5957` | `0.5980 ± 0.0226` | **`0.561`** | KEEP (`+0.016` LB vs Phase 2; ref `59517306`) |
+| `exp009_submit` | Phase 4 | `OpenPool-SVC + DeBERTa + ModernBERT + Qwen3-8B` + Streaming `GLM-5.3/Flash` (top 25%) + Tầng 3 (`NoSib`, `sa=0.20`, `sr=0.30`) | `0.6479` | `0.6489 ± 0.0238` | *pending* | KEEP (v5 COMPLETE `16,025s`; ref `59585344`) |
