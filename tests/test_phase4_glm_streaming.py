@@ -41,6 +41,18 @@ def test_guarded_glm_fable_blend_touches_only_routed_rows() -> None:
     assert np.allclose(out.sum(axis=1), 1.0, atol=1e-6)
 
 
+def test_guarded_glm_fable_blend_handles_zero_integer_index() -> None:
+    cfg = load_config()
+    labels = cfg["labels"]
+    rng = np.random.default_rng(7)
+    s1 = rng.dirichlet(np.ones(18), size=3)
+    g = rng.dirichlet(np.ones(18), size=3)
+    idx_zero = np.array([0], dtype=np.int64)
+    out = apply_guarded_glm_fable_blend(s1, g, idx_zero, labels, glm_weight=0.4)
+    assert not np.allclose(out[0], s1[0], atol=1e-12)
+    assert np.allclose(out[1:], s1[1:], atol=1e-12)
+
+
 def test_dynamic_time_budget_respects_margin() -> None:
     budget = DynamicTimeBudget(max_total_seconds=100.0, safety_margin=0.10)
     assert budget.should_continue(estimated_next_step_seconds=10.0)

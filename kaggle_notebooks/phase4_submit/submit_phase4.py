@@ -137,15 +137,10 @@ def run_glm_streaming_stage(
         raise ValueError("Missing GLM training features after aligning to folds_df")
     x_train_glm = aligned_train[feature_cols].to_numpy(dtype=np.float64)
 
-    routed_mask = select_glm_priority_indices(stage1_probs, labels, top_frac=top_frac)
-    if not routed_mask.any():
-        return np.zeros_like(stage1_probs), routed_mask
-
-    idx_glm = labels.index("glm-5.3")
-    idx_flash = labels.index("glm-5.3-flash")
-    priority_scores = stage1_probs[:, idx_glm] + stage1_probs[:, idx_flash]
-    routed_indices = np.where(routed_mask)[0]
-    routed_order = routed_indices[np.argsort(-priority_scores[routed_indices])]
+    routed_order = select_glm_priority_indices(stage1_probs, labels, top_frac=top_frac)
+    if len(routed_order) == 0:
+        return np.zeros_like(stage1_probs), np.zeros(len(test_df), dtype=bool)
+    print(f"[Phase 4 Route] Selected {len(routed_order)}/{len(test_df)} priority rows (first idx={routed_order[:5].tolist()})", flush=True)
 
     code_dir = SEGRUN_DIR / "code"
     out_dir = SEGRUN_DIR / "out"

@@ -88,7 +88,11 @@ def apply_guarded_glm_fable_blend(
 ) -> np.ndarray:
     """Blend Stage 1 and GLM-5.3 likelihood only on routed rows, guarding GLM <-> claude-fable-5."""
     out = stage1_probs.copy().astype(np.float64)
-    if not np.any(routed_mask):
+    routed_arr = np.asarray(routed_mask)
+    if routed_arr.dtype == bool:
+        if not np.any(routed_arr):
+            return out
+    elif len(routed_arr) == 0:
         return out
 
     l2i = {l: i for i, l in enumerate(labels)}
