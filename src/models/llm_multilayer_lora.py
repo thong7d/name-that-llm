@@ -106,7 +106,7 @@ def create_multilayer_lora_model(
                 nn.Linear(len(indices) * hidden_size, n_classes),
             )
 
-        def forward(self, input_ids, attention_mask):
+        def extract_features(self, input_ids, attention_mask):
             outputs = self.backbone(
                 input_ids=input_ids,
                 attention_mask=attention_mask,
@@ -123,7 +123,10 @@ def create_multilayer_lora_model(
                 pooled = (h * mask_exp).sum(dim=1) / denom
                 pooled_layers.append(ln(pooled))
 
-            feat = torch.cat(pooled_layers, dim=-1)
+            return torch.cat(pooled_layers, dim=-1)
+
+        def forward(self, input_ids, attention_mask):
+            feat = self.extract_features(input_ids, attention_mask)
             return self.head(feat)
 
     clf = MultiLayerLoRAClassifier(
