@@ -257,20 +257,14 @@ def run_atlas_low_margin_stage(
     out_npy = TMP_DIR / "atlas_probs.npy"
     texts_json.write_text(json.dumps(test_df.iloc[cand_idx]["text"].fillna("").astype(str).tolist()), encoding="utf-8")
 
-    runner = (
-        "import json, sys, numpy as np
-"
-        f"sys.path.insert(0, {str(atlas_root)!r})
-"
-        "from ntl_atlas.inference import predict
-"
-        f"texts = json.loads(open({str(texts_json)!r}, encoding='utf-8').read())
-"
-        f"probs = predict(texts, base_path={str(base_model_path)!r}, bundle_path={str(atlas_root)!r}, batch_size=1)
-"
-        f"np.save({str(out_npy)!r}, probs)
-"
-    )
+    runner = "\n".join([
+        "import json, sys, numpy as np",
+        f"sys.path.insert(0, {str(atlas_root)!r})",
+        "from ntl_atlas.inference import predict",
+        f"texts = json.loads(open({str(texts_json)!r}, encoding='utf-8').read())",
+        f"probs = predict(texts, base_path={str(base_model_path)!r}, bundle_path={str(atlas_root)!r}, batch_size=1)",
+        f"np.save({str(out_npy)!r}, probs)",
+    ])
     t0 = time.time()
     subprocess.run([sys.executable, "-c", runner], check=True, timeout=max(300, int(left - 300)))
     atlas_p = np.load(out_npy)
