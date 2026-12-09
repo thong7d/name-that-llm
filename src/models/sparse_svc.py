@@ -93,6 +93,7 @@ def run_cv(
     pool_df: pd.DataFrame | None = None,
     sim_k: int = 2,
     sim_seeds: int = 100,
+    save_dir: Path | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Run 5-fold StratifiedGroupKFold training and return (oof_probs, test_probs)."""
     label_to_idx = {lbl: i for i, lbl in enumerate(labels)}
@@ -111,6 +112,10 @@ def run_cv(
         t_vec = time.time()
         pool_texts = pool_df["text"].astype(str)
         vecs, scaler = fit_4view_transformers(pool_texts, for_large_pool=True)
+        if save_dir is not None:
+            import joblib
+            save_dir.mkdir(parents=True, exist_ok=True)
+            joblib.dump({"vecs": vecs, "scaler": scaler}, save_dir / "transformers.joblib", compress=3)
         X_pool = transform_4view_chunked(pool_texts, vecs, scaler, chunk_size=50_000)
         X_train_all = transform_4view_chunked(folds_df["text"].astype(str), vecs, scaler)
         X_test_all = transform_4view_chunked(test_df["text"].astype(str), vecs, scaler)
@@ -164,6 +169,9 @@ def run_cv(
 
             clf = LinearSVC(C=0.5, dual=True, tol=1e-3, max_iter=1000, class_weight="balanced", random_state=42)
             clf.fit(X_tr, y_tr, sample_weight=sw_tr)
+            if save_dir is not None and X_pool is not None:
+                import joblib
+                joblib.dump(clf, save_dir / f"fold_{fold}_clf.joblib", compress=3)
             oof_probs[va_mask] = softmax(clf.decision_function(X_va), axis=1)
             test_probs += softmax(clf.decision_function(X_te), axis=1) / n_folds
             del X_tr, clf
@@ -184,6 +192,23 @@ def run_cv(
     print(f"Worst-3 classes: {[(k, round(v, 3)) for k, v in audit['worst_3']]}")
     print(f"Top-5 confusions: {audit['top_5_confusions']}")
     return oof_probs, test_probs
+
+
+def predict_from_saved_openpool_svc(save_dir: Path, test_df: pd.DataFrame) -> np.ndarray:
+    """Load pre-fitted 4-view transformers + 5-fold LinearSVC artifacts and predict test probabilities."""
+    import joblib
+
+    bundle = joblib.load(save_dir / "transformers.joblib")
+    X_te = transform_4view_chunked(test_df["text"].astype(str), bundle["vecs"], bundle["scaler"])
+    fold_files = sorted(save_dir.glob("fold_*_clf.joblib"))
+    if not fold_files:
+        raise FileNotFoundError(f"No fold_*_clf.joblib found in {save_dir}")
+    probs = None
+    for ff in fold_files:
+        clf = joblib.load(ff)
+        fp = softmax(clf.decision_function(X_te), axis=1)
+        probs = fp / len(fold_files) if probs is None else (probs + fp / len(fold_files))
+    return probs
 
 
 def main() -> None:

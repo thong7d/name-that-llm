@@ -1,0 +1,20 @@
+{
+  "id": "phamtohng/ntl-phase-5a-prefit-openpool-svc",
+  "title": "NTL Phase 5A Pre-fit OpenPool 4-View SVC",
+  "code_file": "prefit_openpool_svc.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "false",
+  "enable_tpu": "false",
+  "enable_internet": "false",
+  "dataset_sources": [
+    "phamtohng/ntl-repo"
+  ],
+  "competition_sources": [
+    "name-that-llm"
+  ],
+  "kernel_sources": [
+    "phamtohng/ntl-phase-1-cpu-open-pool-and-4-view-svc"
+  ]
+}

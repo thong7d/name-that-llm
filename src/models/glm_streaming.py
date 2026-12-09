@@ -14,6 +14,34 @@ USER_PREFIX_TEMPLATE = (
     "<|assistant|>"
 )
 
+GLM_DELTA_KEYS = (
+    "lp_mean",
+    "lp_q50",
+    "fdg",
+    "surprise_mean",
+    "z_mean",
+    "logrank_mean",
+    "top1",
+    "bpc",
+    "ent_mean",
+    "lp_mean_first",
+    "lp_mean_second",
+)
+
+
+def add_glm_delta_features(df, base_cols: list[str] | None = None) -> tuple[np.ndarray, list[str]]:
+    """Build 59-feature GLM matrix: 48 base features + 11 (glm53 - flash) cross-model deltas."""
+    cols = base_cols if base_cols is not None else [c for c in df.columns if c != "id"]
+    mats = [df[cols].to_numpy(dtype=np.float64)]
+    out_cols = list(cols)
+    for key in GLM_DELTA_KEYS:
+        g_col = f"glm53:{key}"
+        f_col = f"flash:{key}"
+        if g_col in df.columns and f_col in df.columns:
+            mats.append((df[g_col] - df[f_col]).to_numpy(dtype=np.float64)[:, None])
+            out_cols.append(f"delta:{key}")
+    return np.hstack(mats), out_cols
+
 
 def format_user_prefix(text: str) -> str:
     """Prepend the exact GLM-5.3 User Prefix matching the competition generation protocol."""
