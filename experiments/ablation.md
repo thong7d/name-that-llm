@@ -14,3 +14,4 @@
 | `exp009` | Phase 4 | 4-Model Stage 1 (`0.5980`) + Guarded GLM-5.3 Top-30% Routing | `0.6350` | `0.6350 ± 0.0235` | *pending* | KEEP (`+0.0370` OOF `k=2`) |
 | `exp006_submit` | Phase 3 | 4-Model Offline Blend (`SVC_tr + DeBERTa + ModernBERT + Qwen3-8B-LoRA`) + Tầng 3 | `0.5957` | `0.5980 ± 0.0226` | **`0.561`** | KEEP (`+0.016` LB vs Phase 2; ref `59517306`) |
 | `exp009_submit` | Phase 4 | `OpenPool-SVC + DeBERTa + ModernBERT + Qwen3-8B` + Streaming `GLM-5.3/Flash` (top 25%) + Tầng 3 (`NoSib`, `sa=0.20`, `sr=0.30`) | `0.6479` | `0.6489 ± 0.0238` | **`0.610`** | KEEP (`+0.049` LB vs Phase 3; v5 `16,025s`; ref `59585344`) |
+| `exp010_phase5a_submit` | Phase 5A | Pre-fitted `OpenPool-SVC` (`4.5s`) + 59-feat `GLM-5.3/Flash` (`C=0.1`) + Low-Margin `ATLAS Qwen3-8B` (`w=0.12`) + Tầng 3 | `0.6502` | `0.6513 ± 0.0228` *(pre-ATLAS)* | *pending* | KEEP (v1 COMPLETE `10,237s`; 0 fallbacks; ref `59633757`) |
