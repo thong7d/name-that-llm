@@ -35,6 +35,7 @@ def train_phase5b_two_stage(
     stage1_lr: float = 1.5e-4,
     stage2_lr: float = 1.0e-4,
     wpca_dim: int = 256,
+    on_checkpoint=None,
 ) -> dict:
     os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
     import torch
@@ -197,6 +198,8 @@ def train_phase5b_two_stage(
         )
         s1_probs, _ = predict_probs_and_feats(clf, tok, folds_df["text"].astype(str).tolist(), device)
         print(f"[Phase5B] Stage 1 Zero-Shot train.csv k=18 BA: {evaluate_oof_full(y_train, s1_probs):.4f}", flush=True)
+        if on_checkpoint is not None:
+            on_checkpoint()
         del clf
         gc.collect()
         torch.cuda.empty_cache()
@@ -265,6 +268,8 @@ def train_phase5b_two_stage(
             f"WPCA BA={evaluate_oof_full(y_train[va_mask], val_wp):.4f} (shrinkage={wpca.shrinkage_:.4f})",
             flush=True,
         )
+        if on_checkpoint is not None:
+            on_checkpoint()
         del fold_clf, tr_feats, va_feats
         gc.collect()
         torch.cuda.empty_cache()
