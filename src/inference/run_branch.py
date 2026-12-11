@@ -88,7 +88,8 @@ def predict_llm_lora_5fold(base_model_path: Path, adapter_root: Path, texts: lis
     assert len(fold_dirs) == 5, f"Expected 5 folds in {adapter_root}, found {fold_dirs}"
 
     avg_sorted = None
-    avg_wpca_sorted = None
+    avg_wpca_sum = None
+    wpca_count = 0
     for fdir in fold_dirs:
         tok, model = load_multilayer_lora_for_inference(
             base_model_path=str(base_model_path),
@@ -100,8 +101,12 @@ def predict_llm_lora_5fold(base_model_path: Path, adapter_root: Path, texts: lis
         wpca_file = fdir / "wpca_head.npz"
         wpca_head = None
         if wpca_file.exists():
-            from src.models.wpca_gaussian import WPCAGaussianHead
-            wpca_head = WPCAGaussianHead.from_state_dict(dict(np.load(wpca_file, allow_pickle=False)))
+            try:
+                from src.models.wpca_gaussian import WPCAGaussianHead
+                wpca_head = WPCAGaussianHead.from_state_dict(dict(np.load(wpca_file, allow_pickle=False)))
+            except Exception as exc:
+                print(f"[run_branch] Skipping unreadable {wpca_file}: {exc}", flush=True)
+                wpca_head = None
 
         loader = DataLoader(
             DS(sorted_texts),
@@ -124,16 +129,17 @@ def predict_llm_lora_5fold(base_model_path: Path, adapter_root: Path, texts: lis
         avg_sorted = fp / len(fold_dirs) if avg_sorted is None else (avg_sorted + fp / len(fold_dirs))
         if wpca_head is not None:
             wp = wpca_head.predict_proba(np.concatenate(feat_chunks, axis=0))
-            avg_wpca_sorted = wp / len(fold_dirs) if avg_wpca_sorted is None else (avg_wpca_sorted + wp / len(fold_dirs))
+            avg_wpca_sum = wp if avg_wpca_sum is None else (avg_wpca_sum + wp)
+            wpca_count += 1
         del model
         gc.collect()
         torch.cuda.empty_cache()
 
     restored = np.empty_like(avg_sorted)
     restored[order] = avg_sorted
-    if avg_wpca_sorted is not None:
-        restored_wpca = np.empty_like(avg_wpca_sorted)
-        restored_wpca[order] = avg_wpca_sorted
+    if avg_wpca_sum is not None and wpca_count > 0:
+        restored_wpca = np.empty_like(avg_wpca_sum)
+        restored_wpca[order] = avg_wpca_sum / wpca_count
         return restored, restored_wpca
     return restored, None
 
