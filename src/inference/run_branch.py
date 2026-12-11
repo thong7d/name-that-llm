@@ -88,6 +88,7 @@ def predict_llm_lora_5fold(base_model_path: Path, adapter_root: Path, texts: lis
     assert len(fold_dirs) == 5, f"Expected 5 folds in {adapter_root}, found {fold_dirs}"
 
     avg_sorted = None
+    avg_wpca_sorted = None
     for fdir in fold_dirs:
         tok, model = load_multilayer_lora_for_inference(
             base_model_path=str(base_model_path),
@@ -96,6 +97,12 @@ def predict_llm_lora_5fold(base_model_path: Path, adapter_root: Path, texts: lis
             load_in_4bit=False,
             device_map="balanced",
         )
+        wpca_file = fdir / "wpca_head.npz"
+        wpca_head = None
+        if wpca_file.exists():
+            from src.models.wpca_gaussian import WPCAGaussianHead
+            wpca_head = WPCAGaussianHead.from_state_dict(dict(np.load(wpca_file, allow_pickle=False)))
+
         loader = DataLoader(
             DS(sorted_texts),
             batch_size=batch_size,
@@ -104,20 +111,31 @@ def predict_llm_lora_5fold(base_model_path: Path, adapter_root: Path, texts: lis
         )
         in_dev = next(model.backbone.parameters()).device
         chunks = []
+        feat_chunks = []
         with torch.no_grad():
             for enc in loader:
                 with torch.amp.autocast("cuda", dtype=torch.float16):
-                    logits = model(enc["input_ids"].to(in_dev), enc["attention_mask"].to(in_dev))
+                    feats = model.extract_features(enc["input_ids"].to(in_dev), enc["attention_mask"].to(in_dev))
+                    logits = model.head(feats)
                 chunks.append(F.softmax(logits.float(), dim=-1).cpu().numpy())
+                if wpca_head is not None:
+                    feat_chunks.append(feats.float().cpu().numpy())
         fp = np.concatenate(chunks, axis=0)
-        avg_sorted = fp / 5.0 if avg_sorted is None else (avg_sorted + fp / 5.0)
+        avg_sorted = fp / len(fold_dirs) if avg_sorted is None else (avg_sorted + fp / len(fold_dirs))
+        if wpca_head is not None:
+            wp = wpca_head.predict_proba(np.concatenate(feat_chunks, axis=0))
+            avg_wpca_sorted = wp / len(fold_dirs) if avg_wpca_sorted is None else (avg_wpca_sorted + wp / len(fold_dirs))
         del model
         gc.collect()
         torch.cuda.empty_cache()
 
     restored = np.empty_like(avg_sorted)
     restored[order] = avg_sorted
-    return restored
+    if avg_wpca_sorted is not None:
+        restored_wpca = np.empty_like(avg_wpca_sorted)
+        restored_wpca[order] = avg_wpca_sorted
+        return restored, restored_wpca
+    return restored, None
 
 
 def main() -> None:
@@ -127,18 +145,27 @@ def main() -> None:
     parser.add_argument("--model-root", required=True)
     parser.add_argument("--base-model-path", default="")
     parser.add_argument("--out-npy", required=True)
+    parser.add_argument("--out-wpca-npy", default="")
+    parser.add_argument("--max-length", type=int, default=384)
     args = parser.parse_args()
 
     test_df = pd.read_csv(args.test_path)
     texts = test_df["text"].astype(str).tolist()
+    wpca_probs = None
     if args.branch in ("deberta", "modernbert"):
         probs = predict_encoder_5fold(Path(args.model_root), texts, is_modern=(args.branch == "modernbert"))
     else:
-        probs = predict_llm_lora_5fold(Path(args.base_model_path), Path(args.model_root), texts)
+        probs, wpca_probs = predict_llm_lora_5fold(
+            Path(args.base_model_path), Path(args.model_root), texts, max_length=args.max_length
+        )
 
     Path(args.out_npy).parent.mkdir(parents=True, exist_ok=True)
     np.save(args.out_npy, probs)
     print(f"[run_branch:{args.branch}] Saved {probs.shape} -> {args.out_npy}", flush=True)
+    if args.out_wpca_npy and wpca_probs is not None:
+        Path(args.out_wpca_npy).parent.mkdir(parents=True, exist_ok=True)
+        np.save(args.out_wpca_npy, wpca_probs)
+        print(f"[run_branch:{args.branch}:wpca] Saved {wpca_probs.shape} -> {args.out_wpca_npy}", flush=True)
 
 
 if __name__ == "__main__":

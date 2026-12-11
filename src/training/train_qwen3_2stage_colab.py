@@ -287,8 +287,8 @@ def train_phase5b_two_stage(
         results[tag] = {"k18": k18, "k2": k2, "k2_std": k2s}
 
     audit = generate_error_audit(y_train, oof_blend, labels, label_to_lab)
-    print(f"[Phase5B Blend] Within-family error share: {audit['within_family_error_share']:.1%}", flush=True)
-    print(f"[Phase5B Blend] Worst-3: {audit['worst_3_classes']}", flush=True)
+    print(f"[Phase5B Blend] Within-family error share: {audit['within_family_error_rate']:.1%}", flush=True)
+    print(f"[Phase5B Blend] Worst-3: {audit['worst_3']}", flush=True)
     return results
 
 

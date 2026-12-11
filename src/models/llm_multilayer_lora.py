@@ -220,7 +220,7 @@ def load_multilayer_lora_for_inference(
             self.layer_norms.load_state_dict(head_ckpt["layer_norms"])
             self.head.load_state_dict(head_ckpt["head"])
 
-        def forward(self, input_ids, attention_mask):
+        def extract_features(self, input_ids, attention_mask):
             outputs = self.backbone(
                 input_ids=input_ids,
                 attention_mask=attention_mask,
@@ -236,7 +236,10 @@ def load_multilayer_lora_for_inference(
                 h = outputs.hidden_states[layer_idx].float()
                 pooled = ((h * mask_exp.to(h.device)).sum(dim=1) / denom.to(h.device)).to(target_dev)
                 pooled_layers.append(ln(pooled))
-            return self.head(torch.cat(pooled_layers, dim=-1))
+            return torch.cat(pooled_layers, dim=-1)
+
+        def forward(self, input_ids, attention_mask):
+            return self.head(self.extract_features(input_ids, attention_mask))
 
     model = InferenceMultiLayerLoRA()
     target_dev = next(peft_backbone.parameters()).device

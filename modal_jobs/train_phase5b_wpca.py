@@ -34,17 +34,17 @@ out_vol = modal.Volume.from_name("ntl-artifacts", create_if_missing=True)
 @app.function(
     image=image,
     gpu="L40S",
-    timeout=60 * 60 * 3,  # 3h hard cap (<= $5.85, well under $10 budget)
+    timeout=60 * 60 * 3,  # 3h hard cap (<= $5.85, well under remaining ~$9.20 budget)
     volumes={"/data": data_vol, "/artifacts": out_vol},
 )
 def run_phase5b(
     model_id: str = "Qwen/Qwen3-8B-Base",
-    run_name: str = "qwen3_8b_phase5b_72k_wpca",
-    stage1_max_rows: int = 72_000,
+    run_name: str = "qwen3_8b_phase5b_45k_wpca",
+    stage1_max_rows: int = 45_000,
     stage1_epochs: int = 1,
     stage2_epochs: int = 4,
-    batch_size: int = 16,
-    grad_accum: int = 3,
+    batch_size: int = 24,
+    grad_accum: int = 2,
     max_length: int = 384,
     lora_r: int = 32,
     lora_alpha: int = 64,
@@ -79,12 +79,12 @@ def run_phase5b(
 @app.local_entrypoint()
 def main(
     model_id: str = "Qwen/Qwen3-8B-Base",
-    run_name: str = "qwen3_8b_phase5b_72k_wpca",
-    stage1_max_rows: int = 72_000,
+    run_name: str = "qwen3_8b_phase5b_45k_wpca",
+    stage1_max_rows: int = 45_000,
 ) -> None:
-    res = run_phase5b.remote(
+    call = run_phase5b.spawn(
         model_id=model_id,
         run_name=run_name,
         stage1_max_rows=stage1_max_rows,
     )
-    print("Phase 5B Modal completed:", res)
+    print("Phase 5B Modal spawned cleanly. Call ID:", call.object_id)
