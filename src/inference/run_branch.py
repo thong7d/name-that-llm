@@ -144,9 +144,56 @@ def predict_llm_lora_5fold(base_model_path: Path, adapter_root: Path, texts: lis
     return restored, None
 
 
+def predict_seqcls_single(model_dir: Path, texts: list[str], max_length: int = 512, batch_size: int = 32) -> np.ndarray:
+    """Predict 18-class probabilities from a single AutoModelForSequenceClassification directory."""
+    import torch
+    import torch.nn.functional as F
+    from torch.utils.data import DataLoader, Dataset
+    from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
+    class DS(Dataset):
+        def __init__(self, items):
+            self.items = items
+
+        def __len__(self):
+            return len(self.items)
+
+        def __getitem__(self, i):
+            return self.items[i]
+
+    order = np.argsort([len(t) for t in texts])
+    sorted_texts = [texts[i] for i in order]
+    tok = AutoTokenizer.from_pretrained(model_dir, trust_remote_code=True)
+    model = AutoModelForSequenceClassification.from_pretrained(
+        model_dir, torch_dtype=torch.float16, trust_remote_code=True
+    ).cuda().eval()
+    loader = DataLoader(
+        DS(sorted_texts),
+        batch_size=batch_size,
+        shuffle=False,
+        collate_fn=lambda b: tok(b, padding=True, truncation=True, max_length=max_length, return_tensors="pt"),
+    )
+    chunks = []
+    with torch.no_grad():
+        for enc in loader:
+            with torch.amp.autocast("cuda", dtype=torch.float16):
+                logits = model(
+                    input_ids=enc["input_ids"].cuda(),
+                    attention_mask=enc["attention_mask"].cuda(),
+                ).logits
+            chunks.append(F.softmax(logits.float(), dim=-1).cpu().numpy())
+    sorted_probs = np.concatenate(chunks, axis=0)
+    restored = np.empty_like(sorted_probs)
+    restored[order] = sorted_probs
+    del model
+    gc.collect()
+    torch.cuda.empty_cache()
+    return restored
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--branch", choices=["deberta", "modernbert", "qwen3_8b_lora", "olmo2_7b_lora"], required=True)
+    parser.add_argument("--branch", choices=["deberta", "modernbert", "qwen3_8b_lora", "olmo2_7b_lora", "seqcls"], required=True)
     parser.add_argument("--test-path", required=True)
     parser.add_argument("--model-root", required=True)
     parser.add_argument("--base-model-path", default="")
@@ -160,6 +207,8 @@ def main() -> None:
     wpca_probs = None
     if args.branch in ("deberta", "modernbert"):
         probs = predict_encoder_5fold(Path(args.model_root), texts, is_modern=(args.branch == "modernbert"))
+    elif args.branch == "seqcls":
+        probs = predict_seqcls_single(Path(args.model_root), texts, max_length=args.max_length)
     else:
         probs, wpca_probs = predict_llm_lora_5fold(
             Path(args.base_model_path), Path(args.model_root), texts, max_length=args.max_length
