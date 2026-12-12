@@ -12,7 +12,7 @@
   "dataset_sources": [
     "phamtohng/ntl-repo",
     "phamtohng/ntl-phase5b-qwen3-8b-wpca",
-    "lightningv08/ntl-olmo2-native24-final-inference-assets",
+    "dhruvtibarewal/nlm-enc-v5",
     "teddybrown414/glm53-user-prefix-likelihood-ntl-train",
     "jinghengwu/ntl-flash-iq3xxs-segs",
     "jinghengwu/ntl-glm53-iq3xxs-segs-a",

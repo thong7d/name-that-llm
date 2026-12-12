@@ -365,25 +365,22 @@ def main() -> None:
     cal_tests = [apply_temperature(p, t) for p, t in zip(raw_tests, temps)]
     test_stage1a = blend_log_probs(cal_tests, weights)
 
-    # Stage 1B: External-pretrained Apache 2.0 document encoders (doc-modernbert-07nov & doc-deberta-07nov)
+    # Stage 1B: Lightweight independent ModernBERT-large encoder (dhruvtibarewal/nlm-enc-v5, 790 MB)
     extra_probs = [test_stage1a]
-    extra_weights = [0.63]
-    for kw, t_scale, w_ext, tag in (
-        ("document-modernbert-07nov", 1.15, 0.25, "doc_modernbert_07nov"),
-        ("document-deberta-07nov", 1.10, 0.12, "doc_deberta_07nov"),
-    ):
-        try:
-            mdir = locate_seqcls_dir(kw)
-            if mdir is not None:
-                t0 = time.time()
-                p_ext = run_isolated_branch("seqcls", test_path, mdir, tag_name=tag, max_length=512)
-                extra_probs.append(apply_temperature(p_ext, t_scale))
-                extra_weights.append(w_ext)
-                print(f"[Stage 1B {tag}] Finished {p_ext.shape} in {time.time() - t0:.1f}s (w={w_ext})", flush=True)
-            else:
-                print(f"[Stage 1B {tag}] Not found under {INPUT_ROOT}, skipping", flush=True)
-        except Exception as exc:
-            print(f"[Stage 1B {tag}] Fallback skip: {exc}", flush=True)
+    extra_weights = [0.82]
+    try:
+        head_matches = list(INPUT_ROOT.rglob("head.safetensors"))
+        if head_matches:
+            nlm_root = head_matches[0].parent
+            t0 = time.time()
+            p_nlm = run_isolated_branch("nlm_enc", test_path, nlm_root, tag_name="nlm_enc_v5", max_length=384)
+            extra_probs.append(apply_temperature(p_nlm, 1.15))
+            extra_weights.append(0.18)
+            print(f"[Stage 1B nlm_enc_v5] Finished {p_nlm.shape} in {time.time() - t0:.1f}s (w=0.18)", flush=True)
+        else:
+            print(f"[Stage 1B nlm_enc_v5] head.safetensors not found under {INPUT_ROOT}, skipping", flush=True)
+    except Exception as exc:
+        print(f"[Stage 1B nlm_enc_v5] Fallback skip: {exc}", flush=True)
 
     w_arr = np.array(extra_weights, dtype=np.float64)
     w_arr /= w_arr.sum()

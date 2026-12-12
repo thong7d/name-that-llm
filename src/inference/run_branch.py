@@ -191,9 +191,62 @@ def predict_seqcls_single(model_dir: Path, texts: list[str], max_length: int = 5
     return restored
 
 
+def predict_nlm_enc_single(bundle_dir: Path, texts: list[str], max_length: int = 384, batch_size: int = 32) -> np.ndarray:
+    """Predict 18-class probabilities from nlm-enc-v5 (ModernBertModel + mean_last + head.safetensors)."""
+    import torch
+    import torch.nn.functional as F
+    from safetensors.torch import load_file
+    from torch.utils.data import DataLoader, Dataset
+    from transformers import AutoModel, AutoTokenizer
+
+    class DS(Dataset):
+        def __init__(self, items):
+            self.items = items
+
+        def __len__(self):
+            return len(self.items)
+
+        def __getitem__(self, i):
+            return self.items[i]
+
+    order = np.argsort([len(t) for t in texts])
+    sorted_texts = [texts[i] for i in order]
+    enc_dir = bundle_dir / "encoder"
+    tok = AutoTokenizer.from_pretrained(enc_dir, trust_remote_code=True)
+    enc_model = AutoModel.from_pretrained(enc_dir, torch_dtype=torch.float16, trust_remote_code=True).cuda().eval()
+    head_sd = load_file(str(bundle_dir / "head.safetensors"), device="cuda")
+    w_head = head_sd["weight"].float()
+    b_head = head_sd["bias"].float()
+
+    loader = DataLoader(
+        DS(sorted_texts),
+        batch_size=batch_size,
+        shuffle=False,
+        collate_fn=lambda b: tok(b, padding=True, truncation=True, max_length=max_length, return_tensors="pt"),
+    )
+    chunks = []
+    with torch.no_grad():
+        for enc in loader:
+            ids = enc["input_ids"].cuda()
+            mask = enc["attention_mask"].cuda()
+            with torch.amp.autocast("cuda", dtype=torch.float16):
+                h = enc_model(input_ids=ids, attention_mask=mask).last_hidden_state.float()
+            m = mask.unsqueeze(-1).float()
+            pooled = (h * m).sum(dim=1) / m.sum(dim=1).clamp(min=1.0)
+            logits = pooled @ w_head.T + b_head
+            chunks.append(F.softmax(logits, dim=-1).cpu().numpy())
+    sorted_probs = np.concatenate(chunks, axis=0)
+    restored = np.empty_like(sorted_probs)
+    restored[order] = sorted_probs
+    del enc_model, w_head, b_head
+    gc.collect()
+    torch.cuda.empty_cache()
+    return restored
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--branch", choices=["deberta", "modernbert", "qwen3_8b_lora", "olmo2_7b_lora", "seqcls"], required=True)
+    parser.add_argument("--branch", choices=["deberta", "modernbert", "qwen3_8b_lora", "olmo2_7b_lora", "seqcls", "nlm_enc"], required=True)
     parser.add_argument("--test-path", required=True)
     parser.add_argument("--model-root", required=True)
     parser.add_argument("--base-model-path", default="")
@@ -209,6 +262,8 @@ def main() -> None:
         probs = predict_encoder_5fold(Path(args.model_root), texts, is_modern=(args.branch == "modernbert"))
     elif args.branch == "seqcls":
         probs = predict_seqcls_single(Path(args.model_root), texts, max_length=args.max_length)
+    elif args.branch == "nlm_enc":
+        probs = predict_nlm_enc_single(Path(args.model_root), texts, max_length=args.max_length)
     else:
         probs, wpca_probs = predict_llm_lora_5fold(
             Path(args.base_model_path), Path(args.model_root), texts, max_length=args.max_length
