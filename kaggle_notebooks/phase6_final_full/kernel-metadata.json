@@ -1,0 +1,35 @@
+{
+  "id": "phamtohng/ntl-phase-6-final-full-power",
+  "title": "NTL Phase 6 Final Full Power",
+  "code_file": "submit_phase6_full.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_tpu": "false",
+  "enable_internet": "false",
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [
+    "phamtohng/ntl-repo",
+    "phamtohng/ntl-phase5b-qwen3-8b-wpca",
+    "dhruvtibarewal/nlm-enc-v5",
+    "teddybrown414/glm53-user-prefix-likelihood-ntl-train",
+    "jinghengwu/ntl-flash-iq3xxs-segs",
+    "jinghengwu/ntl-glm53-iq3xxs-segs-a",
+    "jinghengwu/ntl-glm53-iq3xxs-segs-b",
+    "josephadamski91/ntl-atlas-qwen3-8b-v1"
+  ],
+  "competition_sources": [
+    "name-that-llm"
+  ],
+  "kernel_sources": [
+    "phamtohng/ntl-phase-1-cpu-open-pool-and-4-view-svc",
+    "phamtohng/ntl-phase-5a-pre-fit-openpool-4-view-svc",
+    "phamtohng/ntl-phase-2-deberta-v3-large-two-stage",
+    "phamtohng/ntl-phase-2-modernbert-large-two-stage",
+    "estopadilla/ntl-glm-prefix-ab"
+  ],
+  "model_sources": [
+    "qwen-lm/qwen-3/Transformers/8b-base/1"
+  ]
+}
