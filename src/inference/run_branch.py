@@ -146,6 +146,7 @@ def predict_llm_lora_5fold(base_model_path: Path, adapter_root: Path, texts: lis
 
 def predict_seqcls_single(model_dir: Path, texts: list[str], max_length: int = 512, batch_size: int = 32) -> np.ndarray:
     """Predict 18-class probabilities from a single AutoModelForSequenceClassification directory."""
+    import gc
     import torch
     import torch.nn.functional as F
     from torch.utils.data import DataLoader, Dataset
@@ -193,6 +194,7 @@ def predict_seqcls_single(model_dir: Path, texts: list[str], max_length: int = 5
 
 def predict_nlm_enc_single(bundle_dir: Path, texts: list[str], max_length: int = 384, batch_size: int = 32) -> np.ndarray:
     """Predict 18-class probabilities from nlm-enc-v5 (ModernBertModel + mean_last + head.safetensors)."""
+    import gc
     import torch
     import torch.nn.functional as F
     from safetensors.torch import load_file
