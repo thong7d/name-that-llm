@@ -28,7 +28,7 @@ import numpy as np
 import pandas as pd
 
 from src.config import PROJECT_ROOT, get_label_to_lab, load_config
-from src.data.clean_open_pool import clean_open_pool_dataframe
+from src.data.clean_open_pool import clean_open_pool
 from src.eval.metrics import evaluate_oof_full, evaluate_oof_simulated_test, generate_error_audit
 from src.models.llm_multilayer_lora import create_multilayer_lora_model, save_multilayer_lora
 from src.models.wpca_gaussian import WPCAGaussianHead
@@ -53,8 +53,8 @@ def _load_and_merge_pools(
             raise FileNotFoundError(f"Pool file not found: {p}")
         df = pd.read_parquet(p) if p.suffix == ".parquet" else pd.read_csv(p)
         if "sample_weight" not in df.columns:
-            cleaned, stats = clean_open_pool_dataframe(df, train_df, labels)
-            print(f"[Pool:{p.name}] Cleaned {stats}", flush=True)
+            cleaned = clean_open_pool(df, train_df, labels)
+            print(f"[Pool:{p.name}] Cleaned {len(df)} -> {len(cleaned)} rows", flush=True)
             frames.append(cleaned[["text", "model", "sample_weight"]])
         else:
             valid = df[df["model"].isin(labels)].copy()
