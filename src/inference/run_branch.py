@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 import numpy as np
 import pandas as pd
+
+from src.config import load_config
+from src.inference.label_alignment import align_probs_to_labels
 
 
 def predict_encoder_5fold(model_root: Path, texts: list[str], is_modern: bool, batch_size: int = 32, max_length: int = 384) -> np.ndarray:
@@ -144,7 +148,13 @@ def predict_llm_lora_5fold(base_model_path: Path, adapter_root: Path, texts: lis
     return restored, None
 
 
-def predict_seqcls_single(model_dir: Path, texts: list[str], max_length: int = 512, batch_size: int = 32) -> np.ndarray:
+def predict_seqcls_single(
+    model_dir: Path,
+    texts: list[str],
+    target_labels: list[str] | None = None,
+    max_length: int = 512,
+    batch_size: int = 32,
+) -> np.ndarray:
     """Predict 18-class probabilities from a single AutoModelForSequenceClassification directory."""
     import gc
     import torch
@@ -168,6 +178,7 @@ def predict_seqcls_single(model_dir: Path, texts: list[str], max_length: int = 5
     model = AutoModelForSequenceClassification.from_pretrained(
         model_dir, torch_dtype=torch.float16, trust_remote_code=True
     ).cuda().eval()
+    id2label = getattr(model.config, "id2label", None)
     loader = DataLoader(
         DS(sorted_texts),
         batch_size=batch_size,
@@ -186,20 +197,38 @@ def predict_seqcls_single(model_dir: Path, texts: list[str], max_length: int = 5
     sorted_probs = np.concatenate(chunks, axis=0)
     restored = np.empty_like(sorted_probs)
     restored[order] = sorted_probs
+    if target_labels is not None and isinstance(id2label, dict) and len(id2label) == len(target_labels):
+        src_labels = [id2label[i] if i in id2label else id2label[str(i)] for i in range(len(target_labels))]
+        if set(src_labels) == set(target_labels):
+            restored = align_probs_to_labels(restored, src_labels, target_labels)
     del model
     gc.collect()
     torch.cuda.empty_cache()
     return restored
 
 
-def predict_nlm_enc_single(bundle_dir: Path, texts: list[str], max_length: int = 384, batch_size: int = 32) -> np.ndarray:
-    """Predict 18-class probabilities from nlm-enc-v5 (ModernBertModel + mean_last + head.safetensors)."""
+def predict_nlm_enc_single(
+    bundle_dir: Path,
+    texts: list[str],
+    target_labels: list[str],
+    max_length: int = 384,
+    batch_size: int = 32,
+) -> np.ndarray:
+    """Predict 18-class probabilities from nlm-enc-v5 (ModernBertModel + mean_last + head.safetensors) aligned to target_labels."""
     import gc
     import torch
     import torch.nn.functional as F
     from safetensors.torch import load_file
     from torch.utils.data import DataLoader, Dataset
     from transformers import AutoModel, AutoTokenizer
+
+    meta_path = bundle_dir / "meta.json"
+    if not meta_path.exists():
+        raise FileNotFoundError(f"Missing required {meta_path} for nlm_enc label alignment")
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    src_labels = meta.get("labels")
+    if not isinstance(src_labels, list):
+        raise ValueError(f"Missing 'labels' list in {meta_path}")
 
     class DS(Dataset):
         def __init__(self, items):
@@ -240,10 +269,11 @@ def predict_nlm_enc_single(bundle_dir: Path, texts: list[str], max_length: int =
     sorted_probs = np.concatenate(chunks, axis=0)
     restored = np.empty_like(sorted_probs)
     restored[order] = sorted_probs
+    aligned = align_probs_to_labels(restored, src_labels, target_labels)
     del enc_model, w_head, b_head
     gc.collect()
     torch.cuda.empty_cache()
-    return restored
+    return aligned
 
 
 def main() -> None:
@@ -255,7 +285,11 @@ def main() -> None:
     parser.add_argument("--out-npy", required=True)
     parser.add_argument("--out-wpca-npy", default="")
     parser.add_argument("--max-length", type=int, default=384)
+    parser.add_argument("--config-path", default="")
     args = parser.parse_args()
+
+    cfg_path = Path(args.config_path) if args.config_path else (Path(__file__).resolve().parents[2] / "configs" / "competition.yaml")
+    target_labels = load_config(cfg_path)["labels"]
 
     test_df = pd.read_csv(args.test_path)
     texts = test_df["text"].astype(str).tolist()
@@ -263,9 +297,9 @@ def main() -> None:
     if args.branch in ("deberta", "modernbert"):
         probs = predict_encoder_5fold(Path(args.model_root), texts, is_modern=(args.branch == "modernbert"))
     elif args.branch == "seqcls":
-        probs = predict_seqcls_single(Path(args.model_root), texts, max_length=args.max_length)
+        probs = predict_seqcls_single(Path(args.model_root), texts, target_labels=target_labels, max_length=args.max_length)
     elif args.branch == "nlm_enc":
-        probs = predict_nlm_enc_single(Path(args.model_root), texts, max_length=args.max_length)
+        probs = predict_nlm_enc_single(Path(args.model_root), texts, target_labels=target_labels, max_length=args.max_length)
     else:
         probs, wpca_probs = predict_llm_lora_5fold(
             Path(args.base_model_path), Path(args.model_root), texts, max_length=args.max_length
