@@ -54,8 +54,8 @@ def extract_paired_token_features(
     glm53_npz_path: str,
 ) -> pd.DataFrame:
     """Extract token-aligned differential, high-entropy, and early-window features from paired GLM .npz scores."""
-    f_npz = np.load(flash_npz_path, allow_pickle=False)
-    g_npz = np.load(glm53_npz_path, allow_pickle=False)
+    f_npz = np.load(flash_npz_path, allow_pickle=True)
+    g_npz = np.load(glm53_npz_path, allow_pickle=True)
 
     f_ids = [str(x) for x in f_npz["ids"]]
     g_ids = [str(x) for x in g_npz["ids"]]

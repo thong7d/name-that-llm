@@ -10,7 +10,7 @@ from src.models.glm_streaming import extract_paired_token_features, fit_predict_
 def test_extract_paired_token_features_and_hybrid_cv(tmp_path: Path) -> None:
     rng = np.random.default_rng(73)
     n_rows = 30
-    ids = np.array([f"id_{i}" for i in range(n_rows)])
+    ids = np.array([f"id_{i}" for i in range(n_rows)], dtype=object)
     lens = rng.integers(25, 60, size=n_rows)
     offsets = np.zeros(n_rows + 1, dtype=np.int64)
     offsets[1:] = np.cumsum(lens)
