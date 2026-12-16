@@ -386,7 +386,16 @@ def run_atlas_low_margin_stage(
 
 
 def _load_llama_oof_from_folds(llama_root: Path, folds_df: pd.DataFrame, n_classes: int) -> tuple[np.ndarray, np.ndarray]:
-    """Assemble Llama-3.1-8B OOF from per-fold oof_val_linear.npy and return (oof, valid_mask)."""
+    """Load pre-assembled row-aligned Llama-3.1-8B OOF if available, else assemble from per-fold files."""
+    pre_oof = next(iter(INPUT_ROOT.rglob("oof_llama31_8b_348k_linear.npy")), None)
+    pre_val = next(iter(INPUT_ROOT.rglob("oof_llama31_8b_348k_valid.npy")), None)
+    if pre_oof is not None and pre_val is not None:
+        oof = np.load(pre_oof).astype(np.float64)
+        valid = np.load(pre_val).astype(bool)
+        if oof.shape == (len(folds_df), n_classes) and valid.shape == (len(folds_df),):
+            print(f"[Stage 1A Llama OOF] Loaded pre-aligned OOF from {pre_oof} (valid={int(valid.sum())})", flush=True)
+            return oof, valid
+
     oof = np.zeros((len(folds_df), n_classes), dtype=np.float64)
     valid = np.zeros(len(folds_df), dtype=bool)
     folds_arr = folds_df["fold"].to_numpy()
@@ -394,7 +403,10 @@ def _load_llama_oof_from_folds(llama_root: Path, folds_df: pd.DataFrame, n_class
         p = llama_root / f"fold_{f}" / "oof_val_linear.npy"
         if p.exists():
             m = folds_arr == f
-            oof[m] = np.load(p)
+            arr = np.load(p)
+            if arr.shape[0] != int(m.sum()):
+                raise ValueError(f"Llama fold_{f} OOF shape {arr.shape} != fold mask {int(m.sum())}")
+            oof[m] = arr
             valid[m] = True
     return oof, valid
 

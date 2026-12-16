@@ -1,5 +1,5 @@
 {
-  "id": "phamtohng/ntl-phase-8-1-qwen14b-llama8b-ensemble",
+  "id": "phamtohng/ntl-phase-8-1-qwen3-14b-llama-3-1-8b-ensemble",
   "title": "NTL Phase 8.1 Qwen3-14B & Llama-3.1-8B Ensemble",
   "code_file": "submit_phase8_1.py",
   "language": "python",
