@@ -69,7 +69,14 @@ def predict_encoder_5fold(model_root: Path, texts: list[str], is_modern: bool, b
     return restored
 
 
-def predict_llm_lora_5fold(base_model_path: Path, adapter_root: Path, texts: list[str], batch_size: int = 16, max_length: int = 384) -> np.ndarray:
+def predict_llm_lora_5fold(
+    base_model_path: Path,
+    adapter_root: Path,
+    texts: list[str],
+    batch_size: int = 16,
+    max_length: int = 384,
+    load_in_4bit: bool = False,
+) -> tuple[np.ndarray, np.ndarray | None]:
     import gc
     import torch
     import torch.nn.functional as F
@@ -88,18 +95,34 @@ def predict_llm_lora_5fold(base_model_path: Path, adapter_root: Path, texts: lis
 
     order = np.argsort([len(t) for t in texts])
     sorted_texts = [texts[i] for i in order]
-    fold_dirs = sorted([d for d in adapter_root.iterdir() if d.is_dir() and d.name.startswith("fold_")])
-    assert len(fold_dirs) == 5, f"Expected 5 folds in {adapter_root}, found {fold_dirs}"
+    fold_dirs = sorted(
+        [
+            d for d in adapter_root.iterdir()
+            if d.is_dir()
+            and d.name.startswith("fold_")
+            and (d / "adapter_model.safetensors").exists()
+            and (d / "readout_head.pt").exists()
+        ]
+    )
+    assert len(fold_dirs) >= 1, f"Expected >= 1 valid fold in {adapter_root}, found {fold_dirs}"
+    print(f"[run_branch] Loading {len(fold_dirs)} fold(s) from {adapter_root} (4bit={load_in_4bit}, bs={batch_size}, len={max_length})", flush=True)
 
     avg_sorted = None
     avg_wpca_sum = None
     wpca_count = 0
     for fdir in fold_dirs:
+        use_4bit = load_in_4bit
+        if use_4bit:
+            try:
+                import bitsandbytes  # noqa: F401
+            except ImportError:
+                print("[run_branch] bitsandbytes not installed; falling back to fp16 balanced", flush=True)
+                use_4bit = False
         tok, model = load_multilayer_lora_for_inference(
             base_model_path=str(base_model_path),
             adapter_dir=fdir,
             num_labels=18,
-            load_in_4bit=False,
+            load_in_4bit=use_4bit,
             device_map="balanced",
         )
         wpca_file = fdir / "wpca_head.npz"
@@ -278,13 +301,19 @@ def predict_nlm_enc_single(
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--branch", choices=["deberta", "modernbert", "qwen3_8b_lora", "olmo2_7b_lora", "seqcls", "nlm_enc"], required=True)
+    parser.add_argument(
+        "--branch",
+        choices=["deberta", "modernbert", "qwen3_8b_lora", "qwen3_14b_lora", "llama31_8b_lora", "olmo2_7b_lora", "seqcls", "nlm_enc"],
+        required=True,
+    )
     parser.add_argument("--test-path", required=True)
     parser.add_argument("--model-root", required=True)
     parser.add_argument("--base-model-path", default="")
     parser.add_argument("--out-npy", required=True)
     parser.add_argument("--out-wpca-npy", default="")
     parser.add_argument("--max-length", type=int, default=384)
+    parser.add_argument("--batch-size", type=int, default=16)
+    parser.add_argument("--load-in-4bit", action="store_true")
     parser.add_argument("--config-path", default="")
     args = parser.parse_args()
 
@@ -302,7 +331,12 @@ def main() -> None:
         probs = predict_nlm_enc_single(Path(args.model_root), texts, target_labels=target_labels, max_length=args.max_length)
     else:
         probs, wpca_probs = predict_llm_lora_5fold(
-            Path(args.base_model_path), Path(args.model_root), texts, max_length=args.max_length
+            Path(args.base_model_path),
+            Path(args.model_root),
+            texts,
+            batch_size=args.batch_size,
+            max_length=args.max_length,
+            load_in_4bit=args.load_in_4bit,
         )
 
     Path(args.out_npy).parent.mkdir(parents=True, exist_ok=True)
