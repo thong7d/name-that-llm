@@ -170,7 +170,10 @@ def load_multilayer_lora_for_inference(
     from peft import PeftModel
     from transformers import AutoConfig, AutoModel, AutoTokenizer, BitsAndBytesConfig
 
-    tok = AutoTokenizer.from_pretrained(adapter_dir, trust_remote_code=True)
+    try:
+        tok = AutoTokenizer.from_pretrained(adapter_dir, trust_remote_code=True)
+    except Exception:
+        tok = AutoTokenizer.from_pretrained(base_model_path, trust_remote_code=True)
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token or tok.unk_token
 
