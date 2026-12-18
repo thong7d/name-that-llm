@@ -1,5 +1,5 @@
 {
-  "id": "phamtohng/ntl-phase-8-2-oomfix-emb-glm",
+  "id": "phamtohng/ntl-phase-8-2-oom-fix-emb-8b-hybrid-glm",
   "title": "NTL Phase 8.2 OOM-Fix Emb-8B Hybrid-GLM",
   "code_file": "submit_phase8_2.py",
   "language": "python",

@@ -289,7 +289,6 @@ def run_glm_streaming_stage_95feat(
         test_features=x_test_scored,
         C=c_reg,
         lr_weight=0.65,
-        use_lgb=True,
     )
     k2_glm, _ = evaluate_oof_simulated_test(y_all, folds_df["prompt_id"].to_numpy(), oof_glm, k=2, n_seeds=100)
     print(f"[Phase 8.2 GLM-Hybrid-{x_train_glm.shape[1]}feat CV] OOF k=2: {k2_glm:.4f} | scored: {len(scored_df)}/{len(test_df)}", flush=True)
