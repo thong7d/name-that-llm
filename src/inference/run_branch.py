@@ -76,22 +76,12 @@ def predict_llm_lora_5fold(
     batch_size: int = 16,
     max_length: int = 384,
     load_in_4bit: bool = False,
+    compute_wpca: bool = False,
 ) -> tuple[np.ndarray, np.ndarray | None]:
     import gc
     import torch
     import torch.nn.functional as F
-    from torch.utils.data import DataLoader, Dataset
     from src.models.llm_multilayer_lora import load_multilayer_lora_for_inference
-
-    class DS(Dataset):
-        def __init__(self, items: list[str]):
-            self.items = items
-
-        def __len__(self) -> int:
-            return len(self.items)
-
-        def __getitem__(self, i: int) -> str:
-            return self.items[i]
 
     order = np.argsort([len(t) for t in texts])
     sorted_texts = [texts[i] for i in order]
@@ -105,70 +95,186 @@ def predict_llm_lora_5fold(
         ]
     )
     assert len(fold_dirs) >= 1, f"Expected >= 1 valid fold in {adapter_root}, found {fold_dirs}"
-    print(f"[run_branch] Loading {len(fold_dirs)} fold(s) from {adapter_root} (4bit={load_in_4bit}, bs={batch_size}, len={max_length})", flush=True)
+
+    use_4bit = load_in_4bit
+    if use_4bit:
+        try:
+            import bitsandbytes  # noqa: F401
+        except ImportError:
+            print("[run_branch] bitsandbytes not installed; falling back to fp16 balanced", flush=True)
+            use_4bit = False
+
+    print(
+        f"[run_branch] Loading base ONCE + swapping {len(fold_dirs)} fold(s) from {adapter_root} "
+        f"(4bit={use_4bit}, bs={batch_size}, len={max_length}, wpca={compute_wpca})",
+        flush=True,
+    )
+
+    tok, model = load_multilayer_lora_for_inference(
+        base_model_path=str(base_model_path),
+        adapter_dir=fold_dirs[0],
+        num_labels=18,
+        load_in_4bit=use_4bit,
+        device_map="balanced",
+    )
+    in_dev = next(model.backbone.parameters()).device
+
+    def _run_batch_safe(batch_texts: list[str], need_feats: bool) -> tuple[np.ndarray, np.ndarray | None]:
+        try:
+            enc = tok(batch_texts, padding=True, truncation=True, max_length=max_length, return_tensors="pt")
+            with torch.no_grad(), torch.amp.autocast("cuda", dtype=torch.float16):
+                feats = model.extract_features(enc["input_ids"].to(in_dev), enc["attention_mask"].to(in_dev))
+                logits = model.head(feats)
+            p_np = F.softmax(logits.float(), dim=-1).cpu().numpy()
+            f_np = feats.float().cpu().numpy() if need_feats else None
+            del enc, feats, logits
+            return p_np, f_np
+        except RuntimeError as exc:
+            if "out of memory" in str(exc).lower() and len(batch_texts) > 1:
+                gc.collect()
+                torch.cuda.empty_cache()
+                mid = len(batch_texts) // 2
+                print(f"[run_branch] CUDA OOM at bs={len(batch_texts)}; halving to {mid}+{len(batch_texts) - mid}", flush=True)
+                p1, f1 = _run_batch_safe(batch_texts[:mid], need_feats)
+                p2, f2 = _run_batch_safe(batch_texts[mid:], need_feats)
+                p_cat = np.concatenate([p1, p2], axis=0)
+                f_cat = np.concatenate([f1, f2], axis=0) if (need_feats and f1 is not None and f2 is not None) else None
+                return p_cat, f_cat
+            raise
 
     avg_sorted = None
     avg_wpca_sum = None
     wpca_count = 0
-    for fdir in fold_dirs:
-        use_4bit = load_in_4bit
-        if use_4bit:
-            try:
-                import bitsandbytes  # noqa: F401
-            except ImportError:
-                print("[run_branch] bitsandbytes not installed; falling back to fp16 balanced", flush=True)
-                use_4bit = False
-        tok, model = load_multilayer_lora_for_inference(
-            base_model_path=str(base_model_path),
-            adapter_dir=fdir,
-            num_labels=18,
-            load_in_4bit=use_4bit,
-            device_map="balanced",
-        )
-        wpca_file = fdir / "wpca_head.npz"
-        wpca_head = None
-        if wpca_file.exists():
-            try:
-                from src.models.wpca_gaussian import WPCAGaussianHead
-                wpca_head = WPCAGaussianHead.from_state_dict(dict(np.load(wpca_file, allow_pickle=False)))
-            except Exception as exc:
-                print(f"[run_branch] Skipping unreadable {wpca_file}: {exc}", flush=True)
-                wpca_head = None
+    active_adapter = "default"
 
-        loader = DataLoader(
-            DS(sorted_texts),
-            batch_size=batch_size,
-            shuffle=False,
-            collate_fn=lambda b: tok(b, padding=True, truncation=True, max_length=max_length, return_tensors="pt"),
-        )
-        in_dev = next(model.backbone.parameters()).device
+    for f_idx, fdir in enumerate(fold_dirs):
+        if f_idx > 0:
+            new_name = f"fold_{f_idx}"
+            model.backbone.load_adapter(str(fdir), adapter_name=new_name)
+            model.backbone.set_adapter(new_name)
+            if active_adapter in getattr(model.backbone, "peft_config", {}):
+                model.backbone.delete_adapter(active_adapter)
+            active_adapter = new_name
+            model.reload_readout_head(fdir)
+            model.eval()
+
+        wpca_head = None
+        if compute_wpca:
+            wpca_file = fdir / "wpca_head.npz"
+            if wpca_file.exists():
+                try:
+                    from src.models.wpca_gaussian import WPCAGaussianHead
+                    wpca_head = WPCAGaussianHead.from_state_dict(dict(np.load(wpca_file, allow_pickle=False)))
+                except Exception as exc:
+                    print(f"[run_branch] Skipping unreadable {wpca_file}: {exc}", flush=True)
+                    wpca_head = None
+
         chunks = []
         feat_chunks = []
-        with torch.no_grad():
-            for enc in loader:
-                with torch.amp.autocast("cuda", dtype=torch.float16):
-                    feats = model.extract_features(enc["input_ids"].to(in_dev), enc["attention_mask"].to(in_dev))
-                    logits = model.head(feats)
-                chunks.append(F.softmax(logits.float(), dim=-1).cpu().numpy())
-                if wpca_head is not None:
-                    feat_chunks.append(feats.float().cpu().numpy())
+        need_feats = wpca_head is not None
+        for start in range(0, len(sorted_texts), batch_size):
+            p_np, f_np = _run_batch_safe(sorted_texts[start : start + batch_size], need_feats)
+            chunks.append(p_np)
+            if need_feats and f_np is not None:
+                feat_chunks.append(f_np)
+
         fp = np.concatenate(chunks, axis=0)
         avg_sorted = fp / len(fold_dirs) if avg_sorted is None else (avg_sorted + fp / len(fold_dirs))
-        if wpca_head is not None:
+        if wpca_head is not None and feat_chunks:
             wp = wpca_head.predict_proba(np.concatenate(feat_chunks, axis=0))
             avg_wpca_sum = wp if avg_wpca_sum is None else (avg_wpca_sum + wp)
             wpca_count += 1
-        del model
         gc.collect()
         torch.cuda.empty_cache()
 
+    del model, tok
+    gc.collect()
+    torch.cuda.empty_cache()
+
     restored = np.empty_like(avg_sorted)
     restored[order] = avg_sorted
-    if avg_wpca_sum is not None and wpca_count > 0:
+    if compute_wpca and avg_wpca_sum is not None and wpca_count > 0:
         restored_wpca = np.empty_like(avg_wpca_sum)
         restored_wpca[order] = avg_wpca_sum / wpca_count
         return restored, restored_wpca
     return restored, None
+
+
+def predict_qwen3_embedding_sim(
+    model_dir: Path,
+    texts: list[str],
+    max_length: int = 512,
+    batch_size: int = 8,
+    load_in_4bit: bool = True,
+) -> np.ndarray:
+    """Compute pairwise cosine similarity matrix (N, N) using Qwen3-Embedding-8B (4-bit NF4 safe)."""
+    import gc
+    import torch
+    import torch.nn.functional as F
+    from transformers import AutoModel, AutoTokenizer, BitsAndBytesConfig
+
+    order = np.argsort([len(t) for t in texts])
+    sorted_texts = [texts[i] for i in order]
+    tok = AutoTokenizer.from_pretrained(model_dir, padding_side="left", trust_remote_code=True)
+    if tok.pad_token is None:
+        tok.pad_token = tok.eos_token
+
+    use_4bit = load_in_4bit
+    if use_4bit:
+        try:
+            import bitsandbytes  # noqa: F401
+        except ImportError:
+            use_4bit = False
+
+    load_kwargs = {"trust_remote_code": True, "device_map": "balanced"}
+    if use_4bit:
+        load_kwargs["quantization_config"] = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=torch.float16,
+            bnb_4bit_use_double_quant=True,
+        )
+    else:
+        load_kwargs["torch_dtype"] = torch.float16
+
+    model = AutoModel.from_pretrained(model_dir, **load_kwargs).eval()
+    in_dev = next(model.parameters()).device
+
+    def _last_token_pool(last_hidden_states: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
+        left_padding = bool((attention_mask[:, -1].sum() == attention_mask.shape[0]).item())
+        if left_padding:
+            return last_hidden_states[:, -1]
+        seq_lens = attention_mask.sum(dim=1) - 1
+        return last_hidden_states[torch.arange(last_hidden_states.shape[0], device=last_hidden_states.device), seq_lens]
+
+    def _embed_batch_safe(batch_texts: list[str]) -> np.ndarray:
+        try:
+            enc = tok(batch_texts, padding=True, truncation=True, max_length=max_length, return_tensors="pt")
+            with torch.no_grad(), torch.amp.autocast("cuda", dtype=torch.float16):
+                out = model(input_ids=enc["input_ids"].to(in_dev), attention_mask=enc["attention_mask"].to(in_dev))
+                emb = _last_token_pool(out.last_hidden_state.float(), enc["attention_mask"].to(out.last_hidden_state.device))
+                emb = F.normalize(emb, p=2, dim=1)
+            res = emb.cpu().numpy().astype(np.float32)
+            del enc, out, emb
+            return res
+        except RuntimeError as exc:
+            if "out of memory" in str(exc).lower() and len(batch_texts) > 1:
+                gc.collect()
+                torch.cuda.empty_cache()
+                mid = len(batch_texts) // 2
+                print(f"[run_branch:qwen3_emb_8b] CUDA OOM at bs={len(batch_texts)}; halving", flush=True)
+                return np.concatenate([_embed_batch_safe(batch_texts[:mid]), _embed_batch_safe(batch_texts[mid:])], axis=0)
+            raise
+
+    chunks = [_embed_batch_safe(sorted_texts[s : s + batch_size]) for s in range(0, len(sorted_texts), batch_size)]
+    emb_sorted = np.concatenate(chunks, axis=0)
+    emb = np.empty_like(emb_sorted)
+    emb[order] = emb_sorted
+    sim = np.clip(emb @ emb.T, -1.0, 1.0).astype(np.float32)
+    del model, tok
+    gc.collect()
+    torch.cuda.empty_cache()
+    return sim
 
 
 def predict_seqcls_single(
@@ -303,7 +409,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--branch",
-        choices=["deberta", "modernbert", "qwen3_8b_lora", "qwen3_14b_lora", "llama31_8b_lora", "olmo2_7b_lora", "seqcls", "nlm_enc"],
+        choices=["deberta", "modernbert", "qwen3_8b_lora", "qwen3_14b_lora", "llama31_8b_lora", "olmo2_7b_lora", "seqcls", "nlm_enc", "qwen3_emb_8b"],
         required=True,
     )
     parser.add_argument("--test-path", required=True)
@@ -329,6 +435,14 @@ def main() -> None:
         probs = predict_seqcls_single(Path(args.model_root), texts, target_labels=target_labels, max_length=args.max_length)
     elif args.branch == "nlm_enc":
         probs = predict_nlm_enc_single(Path(args.model_root), texts, target_labels=target_labels, max_length=args.max_length)
+    elif args.branch == "qwen3_emb_8b":
+        probs = predict_qwen3_embedding_sim(
+            Path(args.model_root),
+            texts,
+            max_length=args.max_length,
+            batch_size=args.batch_size,
+            load_in_4bit=args.load_in_4bit,
+        )
     else:
         probs, wpca_probs = predict_llm_lora_5fold(
             Path(args.base_model_path),
@@ -337,6 +451,7 @@ def main() -> None:
             batch_size=args.batch_size,
             max_length=args.max_length,
             load_in_4bit=args.load_in_4bit,
+            compute_wpca=bool(args.out_wpca_npy),
         )
 
     Path(args.out_npy).parent.mkdir(parents=True, exist_ok=True)

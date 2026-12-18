@@ -235,11 +235,23 @@ def load_multilayer_lora_for_inference(
             mask_exp = pool_mask.unsqueeze(-1)
             pooled_layers = []
             target_dev = self.head[-1].weight.device
+            hs = outputs.hidden_states
             for layer_idx, ln in zip(self.layer_indices, self.layer_norms):
-                h = outputs.hidden_states[layer_idx].float()
-                pooled = ((h * mask_exp.to(h.device)).sum(dim=1) / denom.to(h.device)).to(target_dev)
+                h = hs[layer_idx]
+                pooled = ((h.float() * mask_exp.to(h.device)).sum(dim=1) / denom.to(h.device)).to(target_dev)
                 pooled_layers.append(ln(pooled))
+            del outputs, hs
             return torch.cat(pooled_layers, dim=-1)
+
+        def reload_readout_head(self, new_adapter_dir: Path) -> None:
+            ckpt = torch.load(new_adapter_dir / "readout_head.pt", map_location="cpu", weights_only=True)
+            self.layer_indices = ckpt["layer_indices"]
+            self.bos_token_id = ckpt["bos_token_id"]
+            target_dev = self.head[-1].weight.device
+            self.layer_norms.load_state_dict(ckpt["layer_norms"])
+            self.head.load_state_dict(ckpt["head"])
+            self.layer_norms.to(target_dev)
+            self.head.to(target_dev)
 
         def forward(self, input_ids, attention_mask):
             return self.head(self.extract_features(input_ids, attention_mask))
