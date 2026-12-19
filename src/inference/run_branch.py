@@ -430,7 +430,13 @@ def main() -> None:
     texts = test_df["text"].astype(str).tolist()
     wpca_probs = None
     if args.branch in ("deberta", "modernbert"):
-        probs = predict_encoder_5fold(Path(args.model_root), texts, is_modern=(args.branch == "modernbert"))
+        probs = predict_encoder_5fold(
+            Path(args.model_root),
+            texts,
+            is_modern=(args.branch == "modernbert"),
+            batch_size=args.batch_size,
+            max_length=args.max_length,
+        )
     elif args.branch == "seqcls":
         probs = predict_seqcls_single(Path(args.model_root), texts, target_labels=target_labels, max_length=args.max_length)
     elif args.branch == "nlm_enc":
