@@ -302,6 +302,18 @@ def main() -> None:
     test_df = pd.read_csv(args.test_path)
     pool_df = pd.read_parquet(args.pool_path)
 
+    # Normalize v23 open-pool schema (w -> sample_weight) and enforce strict train leak guard
+    pool_df = pool_df[pool_df["model"].isin(labels)].copy()
+    if "sample_weight" not in pool_df.columns:
+        if "w" in pool_df.columns:
+            pool_df["sample_weight"] = pool_df["w"].fillna(1.0).astype(np.float32)
+        else:
+            pool_df["sample_weight"] = 1.0
+    pool_df["text"] = pool_df["text"].fillna("").astype(str)
+    train_texts_set = set(folds_df["text"].fillna("").astype(str).str.strip().tolist())
+    pool_df = pool_df[~pool_df["text"].str.strip().isin(train_texts_set)]
+    pool_df = pool_df.drop_duplicates(subset=["text"], keep="first").reset_index(drop=True)
+
     if args.stage1_max_rows and len(pool_df) > args.stage1_max_rows:
         per_class = args.stage1_max_rows // len(labels)
         pool_df = (
@@ -312,7 +324,7 @@ def main() -> None:
             .reset_index(drop=True)
         )
         if rank == 0:
-            print(f"Stage 1 stratified pool rows: {len(pool_df)}", flush=True)
+            print(f"Stage 1 stratified pool rows: {len(pool_df)} (from {args.pool_path})", flush=True)
 
     y_pool = pool_df["model"].map(label_to_idx).to_numpy()
     w_pool = pool_df["sample_weight"].clip(0.2, 3.0).to_numpy(dtype=np.float32)

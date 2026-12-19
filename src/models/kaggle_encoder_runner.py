@@ -34,15 +34,28 @@ def locate_file(filename: str) -> Path:
     return matches[0]
 
 
-def run_encoder_job(backbone: str, stage1_max_rows: int = 120_000, stage2_epochs: int = 5) -> None:
+def run_encoder_job(
+    backbone: str,
+    stage1_max_rows: int = 120_000,
+    stage2_epochs: int = 5,
+    max_length: int = 384,
+    batch_size: int = 8,
+    grad_accum: int = 2,
+    pool_filename: str = "clean_open_pool.parquet",
+    out_subdir: str | None = None,
+) -> None:
     repo_dir = locate_repo_dir()
     folds_path = locate_file("folds_5_sgkf.parquet")
-    pool_path = locate_file("clean_open_pool.parquet")
+    pool_path = locate_file(pool_filename)
     test_path = locate_file("test.csv")
-    out_dir = WORK_DIR / backbone
+    out_dir = WORK_DIR / (out_subdir or backbone)
 
     n_gpus = max(1, torch.cuda.device_count())
-    print(f"Running {backbone} on {n_gpus} GPU(s); repo={repo_dir}", flush=True)
+    print(
+        f"Running {backbone} on {n_gpus} GPU(s); repo={repo_dir}; pool={pool_path}; "
+        f"len={max_length}; bs={batch_size}x{grad_accum}; s1={stage1_max_rows}",
+        flush=True,
+    )
 
     env = os.environ.copy()
     env["PYTHONPATH"] = str(repo_dir)
@@ -59,9 +72,9 @@ def run_encoder_job(backbone: str, stage1_max_rows: int = 120_000, stage2_epochs
         "--test-path", str(test_path),
         "--config-path", str(repo_dir / "configs" / "competition.yaml"),
         "--out-dir", str(out_dir),
-        "--max-length", "384",
-        "--batch-size", "8",
-        "--grad-accum", "2",
+        "--max-length", str(max_length),
+        "--batch-size", str(batch_size),
+        "--grad-accum", str(grad_accum),
         "--stage1-epochs", "1",
         "--stage1-max-rows", str(stage1_max_rows),
         "--stage2-epochs", str(stage2_epochs),
