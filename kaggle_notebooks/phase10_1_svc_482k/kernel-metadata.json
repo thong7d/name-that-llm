@@ -1,0 +1,22 @@
+{
+  "id": "phamtohng/ntl-phase-10-1-svc-v2-482k-v23",
+  "title": "NTL Phase 10.1 SVC-v2 482k v23",
+  "code_file": "prefit_svc_482k.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "false",
+  "enable_tpu": "false",
+  "enable_internet": "false",
+  "dataset_sources": [
+    "phamtohng/ntl-repo",
+    "crtproduction/name-that-llm-open-pool"
+  ],
+  "competition_sources": [
+    "name-that-llm"
+  ],
+  "kernel_sources": [
+    "phamtohng/ntl-phase-1-cpu-open-pool-and-4-view-svc"
+  ],
+  "model_sources": []
+}

@@ -1,0 +1,23 @@
+{
+  "id": "phamtohng/ntl-phase-10-2-deberta-v2-482k-len512",
+  "title": "NTL Phase 10.2 DeBERTa-v2 482k len512",
+  "code_file": "train_deberta_v2.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_tpu": "false",
+  "enable_internet": "true",
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [
+    "phamtohng/ntl-repo",
+    "crtproduction/name-that-llm-open-pool"
+  ],
+  "competition_sources": [
+    "name-that-llm"
+  ],
+  "kernel_sources": [
+    "phamtohng/ntl-phase-1-cpu-open-pool-and-4-view-svc"
+  ],
+  "model_sources": []
+}
