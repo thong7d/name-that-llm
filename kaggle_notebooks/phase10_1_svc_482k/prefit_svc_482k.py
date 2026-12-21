@@ -54,7 +54,7 @@ def main() -> None:
     pool_df = pool_df[~pool_df["text"].str.strip().isin(train_texts_set)]
     pool_df = pool_df.drop_duplicates(subset=["text"], keep="first")
 
-    per_class = 20_000  # 360k max balanced across 18 classes (fits 30GB Kaggle CPU RAM cleanly)
+    per_class = 13_000  # <= 234k balanced highest-w rows (matches Phase 5A 238k safe RAM ceiling on 30GB Kaggle CPU)
     pool_df = (
         pool_df.sort_values("sample_weight", ascending=False)
         .groupby("model", group_keys=False)
