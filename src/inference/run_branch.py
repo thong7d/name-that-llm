@@ -409,7 +409,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--branch",
-        choices=["deberta", "modernbert", "qwen3_8b_lora", "qwen3_14b_lora", "llama31_8b_lora", "olmo2_7b_lora", "seqcls", "nlm_enc", "qwen3_emb_8b"],
+        choices=["deberta", "modernbert", "qwen3_8b_lora", "qwen3_14b_lora", "llama31_8b_lora", "olmo2_7b_lora", "qwen3_emb_8b_lora", "seqcls", "nlm_enc", "qwen3_emb_8b"],
         required=True,
     )
     parser.add_argument("--test-path", required=True)

@@ -1,0 +1,39 @@
+{
+  "id": "phamtohng/ntl-phase-11-qwen3-emb-8b-ensemble",
+  "title": "NTL Phase 11 Qwen3-Emb-8B Ensemble",
+  "code_file": "submit_phase11.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_tpu": "false",
+  "enable_internet": "false",
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [
+    "phamtohng/ntl-repo",
+    "phamtohng/ntl-phase10-3-qwen3-emb-8b",
+    "phamtohng/ntl-phase7-2-qwen3-14b-wpca",
+    "dhruvtibarewal/nlm-enc-v5",
+    "dhruvtibarewal/nlm-offline-wheels",
+    "teddybrown414/glm53-user-prefix-likelihood-ntl-train",
+    "jinghengwu/ntl-flash-iq3xxs-segs",
+    "jinghengwu/ntl-glm53-iq3xxs-segs-a",
+    "jinghengwu/ntl-glm53-iq3xxs-segs-b",
+    "josephadamski91/ntl-atlas-qwen3-8b-v1"
+  ],
+  "competition_sources": [
+    "name-that-llm"
+  ],
+  "kernel_sources": [
+    "phamtohng/ntl-phase-1-cpu-open-pool-and-4-view-svc",
+    "phamtohng/ntl-phase-10-1-svc-v2-482k-v23",
+    "phamtohng/ntl-phase-10-2-deberta-v2-482k-len512",
+    "phamtohng/ntl-phase-9-1-modernbert-v3-482k-len768",
+    "estopadilla/ntl-glm-prefix-ab"
+  ],
+  "model_sources": [
+    "qwen-lm/qwen-3-embedding/Transformers/8b/1",
+    "qwen-lm/qwen-3/Transformers/14b-base/1",
+    "qwen-lm/qwen-3/Transformers/8b-base/1"
+  ]
+}
