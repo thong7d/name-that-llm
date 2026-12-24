@@ -83,6 +83,7 @@ def run_tang3_postproc(
     prompt_dp_thr: float = 0.15,
     prompt_dp_temp: float = 1.0,
     prompt_similarity: np.ndarray | None = None,
+    prompt_group_ids: np.ndarray | None = None,
 ) -> np.ndarray:
     """Run Tầng 3 steps: Log-Prob Blend -> Sibling Residual -> Soft Typo -> Prompt Injective DP -> Damped Sinkhorn."""
     p = blend_log_probs(probs_list, weights)
@@ -92,7 +93,10 @@ def run_tang3_postproc(
         p = apply_soft_typography_filter(p, texts, labels, lab_map, penalty=typo_penalty)
     if prompt_dp_mix > 0.0 and len(p) >= 2:
         text_list = ["" if raw is None else str(raw) for raw in texts]
-        sim = prompt_similarity if prompt_similarity is not None else tfidf_prompt_similarity(text_list)
+        if prompt_group_ids is not None:
+            sim = np.zeros((len(p), len(p)), dtype=np.float32)
+        else:
+            sim = prompt_similarity if prompt_similarity is not None else tfidf_prompt_similarity(text_list)
         p, dp_stats = apply_prompt_matching_dp(
             p,
             sim,
@@ -101,6 +105,7 @@ def run_tang3_postproc(
             temperature=prompt_dp_temp,
             mix=prompt_dp_mix,
             min_group_size=2,
+            group_ids_override=prompt_group_ids,
         )
         print(
             f"[Tang 3 Prompt-DP] thr={prompt_dp_thr:.2f} mix={prompt_dp_mix:.2f} "

@@ -277,6 +277,94 @@ def predict_qwen3_embedding_sim(
     return sim
 
 
+def predict_qwen3_embedding_vectors(
+    model_dir: Path,
+    texts: list[str],
+    tok_budget: int = 8192,
+    mem_frac: float = 0.88,
+) -> np.ndarray:
+    """Extract un-truncated EOS-pooled L2-normalized fp16 embeddings from Qwen3-Embedding-8B for prompt clustering."""
+    import gc
+    import torch
+    import torch.nn.functional as F
+    from transformers import AutoModel, AutoTokenizer
+
+    tok = AutoTokenizer.from_pretrained(model_dir, local_files_only=True, trust_remote_code=True)
+    auto_ids = tok("hello")["input_ids"]
+    plain_ids = tok("hello", add_special_tokens=False)["input_ids"]
+    eos = (
+        auto_ids[-1]
+        if (len(auto_ids) > len(plain_ids) and auto_ids[-1] != plain_ids[-1])
+        else (tok.eos_token_id if tok.eos_token_id is not None else 151643)
+    )
+    pad = tok.pad_token_id if tok.pad_token_id is not None else eos
+
+    gpus = torch.cuda.device_count()
+    max_memory = (
+        {i: f"{int(torch.cuda.get_device_properties(i).total_memory * mem_frac / 2**30)}GiB" for i in range(gpus)}
+        if gpus >= 1
+        else None
+    )
+    model = AutoModel.from_pretrained(
+        model_dir,
+        local_files_only=True,
+        trust_remote_code=True,
+        dtype=torch.float16 if gpus >= 1 else torch.float32,
+        device_map="auto" if gpus >= 1 else None,
+        max_memory=max_memory,
+    ).eval()
+    first = next(model.parameters()).device
+
+    ids = []
+    for t in texts:
+        x = tok(t, truncation=False)["input_ids"]
+        ids.append(x if x and x[-1] == eos else x + [eos])
+    order = np.argsort([len(x) for x in ids], kind="stable")
+    hdim = model.config.get_text_config().hidden_size if hasattr(model.config, "get_text_config") else model.config.hidden_size
+    emb = np.zeros((len(texts), hdim), dtype=np.float16)
+
+    budget, done, ooms = int(tok_budget), 0, 0
+    with torch.inference_mode():
+        while done < len(order):
+            end = done + 1
+            while end < len(order) and (end - done + 1) * len(ids[order[end]]) <= budget:
+                end += 1
+            idx = order[done:end]
+            try:
+                width = max(len(ids[i]) for i in idx)
+                inp = torch.full((len(idx), width), pad, dtype=torch.long)
+                att = torch.zeros((len(idx), width), dtype=torch.long)
+                for r, i in enumerate(idx):
+                    inp[r, : len(ids[i])] = torch.tensor(ids[i], dtype=torch.long)
+                    att[r, : len(ids[i])] = 1
+                hidden = model(
+                    input_ids=inp.to(first),
+                    attention_mask=att.to(first),
+                    use_cache=False,
+                ).last_hidden_state
+                vec = hidden[
+                    torch.arange(len(idx), device=hidden.device),
+                    (att.sum(dim=1) - 1).to(hidden.device),
+                ].float()
+                emb[idx] = F.normalize(vec, dim=-1).cpu().numpy().astype(np.float16)
+                done = end
+            except RuntimeError as exc:
+                if "out of memory" not in str(exc).lower() or len(idx) == 1:
+                    raise
+                gc.collect()
+                torch.cuda.empty_cache()
+                ooms += 1
+                budget = max(len(ids[order[done]]), budget // 2)
+                print(f"[run_branch:qwen3_emb_8b_groups] OOM, token budget -> {budget}", flush=True)
+
+    del model, tok
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    print(f"[run_branch:qwen3_emb_8b_groups] {len(texts)} rows dim={hdim} ooms={ooms}", flush=True)
+    return emb
+
+
 def predict_seqcls_single(
     model_dir: Path,
     texts: list[str],
@@ -409,7 +497,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--branch",
-        choices=["deberta", "modernbert", "qwen3_8b_lora", "qwen3_14b_lora", "llama31_8b_lora", "olmo2_7b_lora", "qwen3_emb_8b_lora", "seqcls", "nlm_enc", "qwen3_emb_8b"],
+        choices=["deberta", "modernbert", "qwen3_8b_lora", "qwen3_14b_lora", "llama31_8b_lora", "olmo2_7b_lora", "qwen3_emb_8b_lora", "seqcls", "nlm_enc", "qwen3_emb_8b", "qwen3_emb_8b_groups"],
         required=True,
     )
     parser.add_argument("--test-path", required=True)
@@ -449,6 +537,8 @@ def main() -> None:
             batch_size=args.batch_size,
             load_in_4bit=args.load_in_4bit,
         )
+    elif args.branch == "qwen3_emb_8b_groups":
+        probs = predict_qwen3_embedding_vectors(Path(args.model_root), texts)
     else:
         probs, wpca_probs = predict_llm_lora_5fold(
             Path(args.base_model_path),
