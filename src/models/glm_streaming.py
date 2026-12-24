@@ -196,9 +196,9 @@ def _pb115_single_extra(s: np.ndarray, prefix: str) -> dict[str, float]:
 
 def extract_pb115_paired_features(flash_npz_path: str, glm53_npz_path: str) -> pd.DataFrame:
     """Extract the exact 61 token-aligned extra+paired features matching lumibee/ntl-prefixb-full-115."""
-    with np.load(flash_npz_path, allow_pickle=False) as fz, np.load(glm53_npz_path, allow_pickle=False) as gz:
-        f_ids = fz["ids"].astype(str).tolist()
-        g_ids = gz["ids"].astype(str).tolist()
+    with np.load(flash_npz_path, allow_pickle=True) as fz, np.load(glm53_npz_path, allow_pickle=True) as gz:
+        f_ids = [str(x) for x in fz["ids"]]
+        g_ids = [str(x) for x in gz["ids"]]
         f_off, g_off = fz["offsets"], gz["offsets"]
         f_sc, g_sc = fz["scores"], gz["scores"]
 

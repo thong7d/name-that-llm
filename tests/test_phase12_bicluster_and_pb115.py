@@ -64,6 +64,24 @@ def test_pb115_paired_features_exact_parity_if_present() -> None:
             assert col in ext.columns
 
 
+def test_extract_pb115_handles_object_dtype_ids(tmp_path: Path) -> None:
+    """Regression test for Phase 12 v1: ntl-segrun writes pandas object-dtype ids into .npz archives."""
+    ids_obj = np.array(["row_a", "row_b"], dtype=object)
+    scores = np.array(
+        [[-1.0, 2.0, 5.0, 0.0], [-2.0, 1.0, 2.0, 3.0], [-0.5, 1.8, 4.0, 1.0], [-1.5, 2.2, 6.0, 0.0]],
+        dtype=np.float32,
+    )
+    offsets = np.array([0, 2, 4], dtype=np.int64)
+    f_path = tmp_path / "flash_scores.npz"
+    g_path = tmp_path / "glm53_scores.npz"
+    np.savez_compressed(f_path, ids=ids_obj, scores=scores, offsets=offsets)
+    np.savez_compressed(g_path, ids=ids_obj, scores=scores * 0.9, offsets=offsets)
+    df = extract_pb115_paired_features(str(f_path), str(g_path))
+    assert len(df) == 2
+    assert df["id"].tolist() == ["row_a", "row_b"]
+    assert df.shape[1] == 62  # id + 61 paired features
+
+
 def test_gated_sibling_residual_preserves_family_mass() -> None:
     cfg = load_config(PROJECT_ROOT / "configs" / "competition.yaml")
     labels = cfg["labels"]
