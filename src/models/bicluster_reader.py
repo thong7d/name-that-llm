@@ -490,5 +490,48 @@ def predict_bicluster(
         "plain": plain.astype(np.float32),
         "cent": cent.astype(np.float32),
         "multi": multi,
+        "labels": list(target_labels),
         "seconds": float(elapsed),
     }
+
+
+def apply_bicluster_family_specialist(
+    probs: np.ndarray,
+    labels: list[str],
+    family_labels: list[str],
+    plain_lp: np.ndarray,
+    cent_lp: np.ndarray,
+    multi: np.ndarray,
+    row_indices: np.ndarray,
+    lam: float = 0.25,
+    twin: float = 0.15,
+) -> tuple[np.ndarray, int]:
+    """Refine within-family distribution on routed rows using a Bi-Cluster specialist while preserving exact family mass."""
+    from scipy.special import logsumexp, softmax
+
+    p = np.asarray(probs, dtype=np.float64)
+    rows = np.asarray(row_indices, dtype=np.int64)
+    if len(rows) == 0 or lam <= 0.0:
+        return p.copy(), 0
+
+    l2i = {l: i for i, l in enumerate(labels)}
+    fam_idx = np.array([l2i[l] for l in family_labels], dtype=np.int64)
+    z = np.asarray(plain_lp, dtype=np.float64) + float(twin) * np.where(
+        np.asarray(multi, dtype=bool)[:, None], np.asarray(cent_lp, dtype=np.float64), 0.0
+    )
+    z = log_softmax_np(z)
+
+    log_p = np.log(np.clip(p, 1e-15, 1.0))
+    fam_lp = log_p[np.ix_(rows, fam_idx)]
+    fam_mass = logsumexp(fam_lp, axis=1, keepdims=True)
+    within_old = fam_lp - fam_mass
+    within_new = (1.0 - float(lam)) * within_old + float(lam) * z
+    within_new = log_softmax_np(within_new)
+
+    out_lp = log_p.copy()
+    out_lp[np.ix_(rows, fam_idx)] = fam_mass + within_new
+    if not np.isfinite(out_lp).all():
+        raise RuntimeError("Non-finite values in apply_bicluster_family_specialist")
+    q = softmax(out_lp, axis=1)
+    changed = int((q.argmax(axis=1) != p.argmax(axis=1)).sum())
+    return q, changed

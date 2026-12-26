@@ -29,11 +29,15 @@ def main() -> None:
     parser.add_argument("--quant-4bit", action="store_true")
     parser.add_argument("--max-cluster-tokens", type=int, default=1280)
     parser.add_argument("--pack-tokens", type=int, default=0)
+    parser.add_argument("--target-labels", default="")
     parser.add_argument("--config-path", default="")
     args = parser.parse_args()
 
-    cfg_path = Path(args.config_path) if args.config_path else (Path(__file__).resolve().parents[2] / "configs" / "competition.yaml")
-    labels = load_config(cfg_path)["labels"]
+    if args.target_labels.strip():
+        labels = [x.strip() for x in args.target_labels.split(",") if x.strip()]
+    else:
+        cfg_path = Path(args.config_path) if args.config_path else (Path(__file__).resolve().parents[2] / "configs" / "competition.yaml")
+        labels = load_config(cfg_path)["labels"]
 
     df = pd.read_csv(args.query_csv, dtype={"id": str})
     texts = df["text"].fillna("").astype(str).tolist()
@@ -60,6 +64,7 @@ def main() -> None:
     np.savez(
         out_path,
         ids=df["id"].astype(str).to_numpy(dtype="U"),
+        labels=np.array(labels, dtype="U"),
         plain=res["plain"],
         cent=res["cent"],
         multi=res["multi"],
