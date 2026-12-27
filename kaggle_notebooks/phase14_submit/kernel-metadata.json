@@ -1,5 +1,5 @@
 {
-  "id": "phamtohng/ntl-phase-14-3bicluster-mistral24b-gemflash",
+  "id": "phamtohng/ntl-phase-14-3-bicluster-mistral24b-gemflash",
   "title": "NTL Phase 14 3-BiCluster Mistral24B GemFlash",
   "code_file": "submit_phase14.py",
   "language": "python",
