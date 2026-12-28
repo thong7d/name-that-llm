@@ -11,6 +11,7 @@ import gc
 import json
 import os
 from pathlib import Path
+import shutil
 import threading
 import time
 from typing import Callable
@@ -24,6 +25,7 @@ _TLS = threading.local()
 def _sdpa_bidirectional(query, key, value, attn_mask=None, dropout_p=0.0, is_causal=False, **kw):
     mask = getattr(_TLS, "mask", None)
     if mask is not None:
+        _TLS.calls = getattr(_TLS, "calls", 0) + 1
         return _ORIG_SDPA(query, key, value, attn_mask=mask.to(query.device), dropout_p=0.0, is_causal=False, **kw)
     return _ORIG_SDPA(query, key, value, attn_mask=attn_mask, dropout_p=dropout_p, is_causal=is_causal, **kw)
 
@@ -137,6 +139,56 @@ def _layers_of(model):
     return model.layers if hasattr(model, "layers") else model.model.layers
 
 
+def fast_copy_dir(src: str, dst: str, log: Callable = print, threads: int = 8, chunk: int = 256 << 20) -> str:
+    """Parallel multi-reader copy from throttled Kaggle FUSE mount to local /tmp NVMe."""
+    os.makedirs(dst, exist_ok=True)
+    files = [f for f in sorted(os.listdir(src)) if os.path.isfile(os.path.join(src, f))]
+    total = sum(os.path.getsize(os.path.join(src, f)) for f in files)
+    t0 = time.time()
+
+    if hasattr(os, "pread") and hasattr(os, "pwrite"):
+        jobs = []
+        for f in files:
+            a, b = os.path.join(src, f), os.path.join(dst, f)
+            n = os.path.getsize(a)
+            with open(b, "wb") as fh:
+                fh.truncate(n)
+            jobs += [(a, b, off, min(chunk, n - off)) for off in range(0, n, chunk)]
+
+        def _work(job):
+            a, b, off, n = job
+            fi, fo = os.open(a, os.O_RDONLY), os.open(b, os.O_WRONLY)
+            try:
+                pos = off
+                while pos < off + n:
+                    buf = os.pread(fi, min(16 << 20, off + n - pos), pos)
+                    if not buf:
+                        raise OSError(f"Short read of {a} at {pos}")
+                    view = memoryview(buf)
+                    while len(view):
+                        n_written = os.pwrite(fo, view, pos)
+                        if n_written <= 0:
+                            raise OSError(f"Short write while staging {b}")
+                        pos += n_written
+                        view = view[n_written:]
+            finally:
+                os.close(fi)
+                os.close(fo)
+
+        with ThreadPoolExecutor(max_workers=threads) as pool:
+            list(pool.map(_work, jobs))
+    else:
+        with ThreadPoolExecutor(max_workers=min(threads, max(1, len(files)))) as pool:
+            list(pool.map(lambda f: shutil.copyfile(os.path.join(src, f), os.path.join(dst, f)), files))
+
+    for f in files:
+        if os.path.getsize(os.path.join(dst, f)) != os.path.getsize(os.path.join(src, f)):
+            raise OSError(f"Size mismatch after fast_copy_dir for {f}")
+    dt = max(time.time() - t0, 1e-6)
+    log(f"  bicl fast_copy: {total / 2**30:.1f} GiB in {dt:.0f}s ({total / 2**20 / dt:.0f} MB/s, {threads} threads)")
+    return dst
+
+
 def load_base_fp16_two_gpu(path: str, log: Callable = print):
     """Load fp16 base LLM split across 2 GPUs with embed_tokens moved to CPU to save VRAM."""
     import torch
@@ -187,34 +239,74 @@ def load_base_fp16_two_gpu(path: str, log: Callable = print):
     return model
 
 
-def load_base_4bit_two_gpu(path: str, log: Callable = print):
-    """Load NF4 quantized base LLM split across 2 GPUs."""
+def load_base_4bit_two_gpu(path: str, log: Callable = print, gpu0_layers: int | None = None):
+    """Load NF4 base LLM (pre-quantized or on-the-fly, flat or nested language_model like Gemma-4) across 2 GPUs."""
     import torch
     from transformers import AutoConfig, AutoModel, BitsAndBytesConfig
 
     cfg = AutoConfig.from_pretrained(path, local_files_only=True)
-    tc = cfg.text_config if hasattr(cfg, "text_config") else cfg
+    tc = cfg.get_text_config() if hasattr(cfg, "get_text_config") else (cfg.text_config if hasattr(cfg, "text_config") else cfg)
     nl = tc.num_hidden_layers
+    nested = tc is not cfg
     q = BitsAndBytesConfig(
         load_in_4bit=True,
         bnb_4bit_quant_type="nf4",
         bnb_4bit_compute_dtype=torch.float16,
         bnb_4bit_use_double_quant=False,
     )
-    two = torch.cuda.device_count() >= 2
-    dmap = {"embed_tokens": 0, "rotary_emb": 0, "embed_dropout": 0, "norm": 1 if two else 0}
-    dmap.update({f"layers.{i}": (0 if (i < nl // 2 or not two) else 1) for i in range(nl)})
-    model = AutoModel.from_pretrained(
-        path, quantization_config=q, device_map=dmap, dtype=torch.float16, low_cpu_mem_usage=True, local_files_only=True
+    n_gpu = torch.cuda.device_count()
+    last = 1 if n_gpu >= 2 else (0 if n_gpu else "cpu")
+    first = 0 if n_gpu else "cpu"
+    n0 = int(gpu0_layers) if (gpu0_layers is not None and int(gpu0_layers) > 0) else (nl // 2)
+
+    with torch.device("meta"):
+        skeleton = AutoModel.from_config(cfg)
+    text = skeleton.language_model if nested else skeleton
+    pre = "language_model." if nested else ""
+    dmap = {name: last for name, _ in skeleton.named_children() if name != "language_model"} if nested else {}
+    for name, _ in text.named_children():
+        if name != "layers":
+            dmap[pre + name] = last if name == "norm" else first
+    dmap.update({f"{pre}layers.{i}": (first if i < n0 else last) for i in range(nl)})
+    del skeleton, text
+
+    saved = getattr(cfg, "quantization_config", None)
+    if saved:
+        saved_dict = dict(saved if isinstance(saved, dict) else saved.to_dict())
+        saved_dict["bnb_4bit_compute_dtype"] = "float16"
+        cfg.quantization_config = saved_dict
+
+    load_kwargs = {} if saved else {"quantization_config": q}
+    model, info = AutoModel.from_pretrained(
+        path,
+        config=cfg,
+        device_map=dmap,
+        dtype=torch.float16,
+        low_cpu_mem_usage=True,
+        local_files_only=True,
+        output_loading_info=True,
+        **load_kwargs,
     )
+    missing = [k for k in info.get("missing_keys", []) if not nested or "language_model" in k]
+    if missing:
+        raise RuntimeError(f"{len(missing)} weights missing from {path}: {missing[:3]}")
+    if nested:
+        for name, _ in list(model.named_children()):
+            if name != "language_model":
+                setattr(model, name, None)
+        model = model.language_model
+        gc.collect()
+        torch.cuda.empty_cache()
+
     model.eval()
     log(
         "  bicl base NF4",
         type(model).__name__,
         "layers",
         nl,
+        f"prequant={bool(saved)}",
         "gpu GiB",
-        [round(torch.cuda.memory_allocated(i) / 2**30, 2) for i in range(torch.cuda.device_count())],
+        [round(torch.cuda.memory_allocated(i) / 2**30, 2) for i in range(n_gpu)],
     )
     return model
 
@@ -254,6 +346,7 @@ def attach_lora_runtime(model, adapter_file: str, scale: float) -> int:
 
     sd = load_file(adapter_file)
     mods = dict(model.named_modules())
+    lora_dtype = torch.float32 if "gemma" in type(model).__name__.lower() else torch.float16
     n = 0
     for k in sorted(sd):
         if ".lora_A." not in k:
@@ -263,12 +356,12 @@ def attach_lora_runtime(model, adapter_file: str, scale: float) -> int:
             name = "model." + name
         mod = mods[name]
         dev = next(mod.parameters()).device
-        a_mat = sd[k].to(dev, torch.float16)
-        b_mat = sd[k.replace(".lora_A.", ".lora_B.")].to(dev, torch.float16)
+        a_mat = sd[k].to(dev, lora_dtype)
+        b_mat = sd[k.replace(".lora_A.", ".lora_B.")].to(dev, lora_dtype)
 
         def hook(_m, args, out, a_m=a_mat, b_m=b_mat):
             x = args[0]
-            return out + (F.linear(F.linear(x.to(a_m.dtype), a_m), b_m) * scale).to(out.dtype)
+            return out + (F.linear(F.linear(x.to(a_m.dtype), a_m), b_m).to(out.dtype) * scale)
 
         mod.register_forward_hook(hook)
         n += 1
@@ -277,10 +370,15 @@ def attach_lora_runtime(model, adapter_file: str, scale: float) -> int:
 
 class BiClusterReader:
     def __init__(self, model, cfg: dict, heads: dict):
+        import torch
+
         self.model = model
         self.cfg = cfg
+        # Gemma hidden states overflow float16; carry activations in float32 while weights multiply in float16.
+        self.stream = torch.float32 if "gemma" in type(model).__name__.lower() else model.dtype
         self.layers = list(cfg["layers"])
         layers = _layers_of(model)
+        self.n_layers = len(layers)
         self.dev = next(layers[0].parameters()).device
         self.hooks = [layers[li - 1].register_forward_hook(self._hook(li)) for li in self.layers[:-1]]
 
@@ -345,14 +443,21 @@ class BiClusterReader:
             _TLS.spans, _TLS.cap, _TLS.held = spans, {}, None
             cap = _TLS.cap
             emb = self.model.embed_tokens(torch.tensor([ids], device=self.model.embed_tokens.weight.device))
+            _TLS.calls = 0
             _TLS.mask = mask[None, None]
             try:
-                self.model(inputs_embeds=emb.to(self.dev), position_ids=torch.tensor([pos], device=self.dev))
+                self.model(
+                    inputs_embeds=emb.to(self.dev, self.stream),
+                    position_ids=torch.tensor([pos], device=self.dev),
+                    use_cache=False,
+                )
             finally:
                 _TLS.mask = None
                 if self.gates and _TLS.held is not None:
                     self.gates[_TLS.held].release()
                     _TLS.held = None
+            if _TLS.calls < self.n_layers:
+                raise RuntimeError(f"Bidirectional SDPA mask used {_TLS.calls} times for {self.n_layers} layers")
             scale = float(self.cfg.get("block_scale", 1.0))
             eos = [F.layer_norm(cap[k][0], cap[k][0].shape[-1:], *self.eos_norm[i]) for i, k in enumerate(self.layers)]
             mean = [F.layer_norm(cap[k][1], cap[k][1].shape[-1:], *self.mean_norm[i]) for i, k in enumerate(self.layers)]
@@ -371,6 +476,8 @@ def predict_bicluster(
     max_k: int = 4,
     max_cluster_tokens: int = 1280,
     pack_tokens: int | None = None,
+    gpu0_layers: int | None = None,
+    precopy: bool = False,
     log: Callable = print,
 ) -> dict[str, np.ndarray | float]:
     """Run one Bi-Cluster reader and return target-label-aligned log-probabilities (plain, cent, multi)."""
@@ -391,28 +498,49 @@ def predict_bicluster(
     tok = AutoTokenizer.from_pretrained(model_path, local_files_only=True)
 
     eff_pack = pack_tokens if pack_tokens is not None else (2048 if quant_4bit else 1280)
+    eff_max_k = min(int(max_k), len(cfg["open_ids_list"]))
     budget = min(max_cluster_tokens, eff_pack)
-    overhead = max(len(x) for x in cfg["open_ids_list"][:max_k]) + len(cfg["close_ids"])
+    overhead = max(len(x) for x in cfg["open_ids_list"][:eff_max_k]) + len(cfg["close_ids"])
     available = budget - len(cfg["header_ids"])
     enc, tails = split_long_answers(
         [tok(t, add_special_tokens=False, truncation=False).input_ids for t in texts],
         available - overhead,
     )
     n_tok = [len(e) for e in enc]
-    clusters = make_clusters(groups, n_tok, max_k=max_k, max_tokens=available, overhead=overhead)
+    clusters = make_clusters(groups, n_tok, max_k=eff_max_k, max_tokens=available, overhead=overhead)
     main_count = len(clusters)
     clusters += [[j] for j in range(len(texts), len(enc))]
     lengths = [len(cfg["header_ids"]) + sum(n_tok[i] + overhead for i in cl) for cl in clusters]
     packs = make_packs(lengths, eff_pack)
 
+    local_stage: str | None = None
+    if precopy:
+        stage_root = "/tmp" if os.path.isdir("/tmp") else str(Path(ckpt_dir).parent)
+        candidate = os.path.join(stage_root, f"bicl-base-{name}")
+        try:
+            need = sum(e.stat().st_size for e in os.scandir(model_path) if e.is_file())
+            if shutil.disk_usage(stage_root).free < need + (2 << 30):
+                raise OSError(f"Insufficient scratch on {stage_root} for {need / 2**30:.1f} GiB + 2 GiB")
+            fast_copy_dir(model_path, candidate, log=log)
+            local_stage = candidate
+        except Exception as exc:
+            log(f"  bicl {name}: precopy skipped ({repr(exc)[:140]}), loading directly from mount")
+            shutil.rmtree(candidate, ignore_errors=True)
+            local_stage = None
+
     install_bidirectional_sdpa()
     adapter_file = str(ck / "adapter" / "adapter_model.safetensors")
-    if quant_4bit:
-        model = load_base_4bit_two_gpu(model_path, log=log)
-        n_merged = attach_lora_runtime(model, adapter_file, cfg["alpha"] / cfg["r"])
-    else:
-        model = load_base_fp16_two_gpu(model_path, log=log)
-        n_merged = merge_lora_fp16(model, adapter_file, cfg["alpha"] / cfg["r"])
+    load_from = local_stage or model_path
+    try:
+        if quant_4bit:
+            model = load_base_4bit_two_gpu(load_from, log=log, gpu0_layers=gpu0_layers)
+            n_merged = attach_lora_runtime(model, adapter_file, cfg["alpha"] / cfg["r"])
+        else:
+            model = load_base_fp16_two_gpu(load_from, log=log)
+            n_merged = merge_lora_fp16(model, adapter_file, cfg["alpha"] / cfg["r"])
+    finally:
+        if local_stage:
+            shutil.rmtree(local_stage, ignore_errors=True)
 
     log(
         f"  bicl {name}: {n_merged} LoRA pairs applied, {len(clusters)} clusters in {len(packs)} packs, "
