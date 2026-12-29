@@ -116,14 +116,19 @@ def apply_clm_gpt4_update(
 
 def _load_clm_model(base_dir: str, dtype, device: str):
     import transformers
-    from transformers import AutoModelForCausalLM
+    from transformers import AutoConfig, AutoModelForCausalLM
 
+    cfg = AutoConfig.from_pretrained(base_dir, local_files_only=True)
+    n_layers = int(getattr(cfg, "num_hidden_layers", 0))
+    if n_layers != 36:
+        raise ValueError(f"Expected Qwen3-4B-Base (36 layers) at {base_dir}, got {n_layers} layers")
     ver = tuple(int(x) for x in re.findall(r"\d+", transformers.__version__)[:2])
     dtype_kw = "dtype" if ver >= (4, 56) else "torch_dtype"
     model = AutoModelForCausalLM.from_pretrained(
         base_dir,
         **{dtype_kw: dtype},
         attn_implementation="sdpa",
+        low_cpu_mem_usage=True,
         local_files_only=True,
         device_map={"": device},
     )
